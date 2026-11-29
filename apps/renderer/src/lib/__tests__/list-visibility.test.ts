@@ -9,6 +9,8 @@ import {
   resolveTruncatedDrop,
   visibleCards,
   VISIBLE_LIMIT_OPTIONS,
+  arrivalLandsBefore,
+  repinList,
   withoutIds
 } from '../list-visibility'
 
@@ -36,21 +38,21 @@ describe('visibleCards', () => {
     expect(v.hiddenCount).toBe(20)
   })
 
-  it('always shows a pinned card, without it using one of the N slots', () => {
-    // c15 was moved in this session: it shows, AND the first 10 still do.
+  it('a moved-in card stays visible and takes one of the N places (board card #14)', () => {
+    // c15 was just moved in: it shows, and the list still shows 10 - the
+    // 10th card folds into "Show N more" instead of the list growing.
     const v = visibleCards(cards(30), 10, false, new Set(['c15']))
-    expect(ids(v.shown)).toEqual([...ids(cards(10)), 'c15'])
-    expect(v.hiddenCount).toBe(19)
+    expect(ids(v.shown)).toEqual([...ids(cards(9)), 'c15'])
+    expect(v.hiddenCount).toBe(20)
   })
 
-  it('a pinned card inside the first N frees a slot for the next card', () => {
-    // A card dropped at position 3 must not push c10 out of view.
+  it('a moved-in card inside the first N needs no extra room', () => {
     const v = visibleCards(cards(30), 10, false, new Set(['c3']))
-    expect(ids(v.shown)).toEqual([...ids(cards(11))])
-    expect(v.hiddenCount).toBe(19)
+    expect(ids(v.shown)).toEqual(ids(cards(10)))
+    expect(v.hiddenCount).toBe(20)
   })
 
-  it('treats the card being dragged as pinned', () => {
+  it('shows the card being dragged in on top of the N while it is in the air', () => {
     const v = visibleCards(cards(30), 10, false, NONE, 'c20')
     expect(ids(v.shown)).toContain('c20')
     expect(v.shown).toHaveLength(11)
@@ -163,11 +165,13 @@ describe('listFooterState', () => {
     expect(listFooterState(cards(30), 10, true, NONE)).toEqual({ kind: 'fewer' })
   })
 
-  it('offers nothing when folding back would hide nothing (extra cards all pinned)', () => {
-    // Limit 10, 11 cards, the 11th moved in (pinned): revealed or not,
-    // every card shows - a Show fewer button would do nothing.
-    expect(listFooterState(cards(11), 10, true, new Set(['c11']))).toBeNull()
-    expect(listFooterState(cards(11), 10, false, new Set(['c11']))).toBeNull()
+  it('a moved-in card past the N hides another, so the footer offers it', () => {
+    // Limit 10, 11 cards, the 11th moved in: it takes a place, c10 folds.
+    expect(listFooterState(cards(11), 10, false, new Set(['c11']))).toEqual({
+      kind: 'more',
+      count: 1
+    })
+    expect(listFooterState(cards(11), 10, true, new Set(['c11']))).toEqual({ kind: 'fewer' })
   })
 
   it('offers nothing without a limit or under it', () => {
@@ -222,5 +226,52 @@ describe('a new limit starts the list fresh (board card #1)', () => {
       lists(20, null)
     ))
     expect(visibleCards(cards(30), 20, revealed.has('a'), NONE).hiddenCount).toBe(10)
+  })
+})
+
+describe('repinList: only the latest move into a list stays pinned (board card #14)', () => {
+  it('replaces the pins already in that list, keeps pins elsewhere', () => {
+    const pins = new Set(['a1', 'a2', 'b1'])
+    const next = repinList(pins, ['a1', 'a2', 'a3', 'x'], ['x'])
+    expect([...next].sort()).toEqual(['b1', 'x'])
+  })
+
+  it('keeps the Set when nothing changes', () => {
+    const pins: ReadonlySet<string> = new Set(['x', 'b1'])
+    expect(repinList(pins, ['a1', 'x'], ['x'])).toBe(pins)
+  })
+
+  it('so moving cards in one by one never grows the list past N', () => {
+    let pins: ReadonlySet<string> = new Set()
+    const list = cards(30).map((c) => c.id)
+    for (const moved of ['m1', 'm2', 'm3']) {
+      list.push(moved)
+      pins = repinList(pins, list, [moved])
+    }
+    const v = visibleCards(list.map((id) => ({ id })), 10, false, pins)
+    expect(v.shown).toHaveLength(10)
+    expect(ids(v.shown)).toContain('m3')
+  })
+})
+
+describe('arrivalLandsBefore (board card #14)', () => {
+  it('moves an arrival from just below the cut to the last place on screen', () => {
+    // c1..c10 visible, the arrival landed 11th: put it in front of c10,
+    // which folds away below it instead of above it.
+    const list = [...ids(cards(10)), 'new', ...ids(cards(20)).slice(10)]
+    expect(arrivalLandsBefore(list.map((id) => ({ id })), 'new', 10)).toBe('c10')
+  })
+
+  it('leaves an arrival inside the first N, or far below, where it is', () => {
+    const inside = ['c1', 'new', ...ids(cards(20)).slice(1)].map((id) => ({ id }))
+    expect(arrivalLandsBefore(inside, 'new', 10)).toBeNull()
+    const end = [...ids(cards(20)), 'new'].map((id) => ({ id }))
+    expect(arrivalLandsBefore(end, 'new', 10)).toBeNull()
+  })
+
+  it('does nothing without a limit or when the list fits', () => {
+    const list = [...ids(cards(10)), 'new'].map((id) => ({ id }))
+    expect(arrivalLandsBefore(list, 'new', null)).toBeNull()
+    expect(arrivalLandsBefore(list, 'new', 20)).toBeNull()
   })
 })

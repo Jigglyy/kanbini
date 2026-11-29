@@ -101,7 +101,9 @@ import {
   limitCardCount,
   limitsById,
   listFooterState,
+  arrivalLandsBefore,
   listsWithNewLimit,
+  repinList,
   resolveTruncatedDrop,
   visibleCards,
   withoutIds
@@ -784,15 +786,14 @@ export function Board({
     },
     [limitOf, revealList]
   )
-  /** Pin cards moved into a list (idempotent; keeps the Set identity
-   *  when nothing new is added, so memoised columns don't re-render). */
-  const pinCards = useCallback((ids: readonly string[]): void => {
-    setPinnedCards((prev) => {
-      if (ids.every((id) => prev.has(id))) return prev
-      const next = new Set(prev)
-      for (const id of ids) next.add(id)
-      return next
-    })
+  /** Pin the cards just moved into `listId` so they stay on screen; the
+   *  list's earlier pins go (repinList), so only the latest move into a
+   *  list is pinned and its limit holds (board card #14). Idempotent;
+   *  keeps the Set identity when nothing changes. */
+  const pinCards = useCallback((ids: readonly string[], listId: string): void => {
+    const list = boardRef.current.lists.find((l) => l.id === listId)
+    const inList = [...(list?.cards.map((c) => c.id) ?? []), ...ids]
+    setPinnedCards((prev) => repinList(prev, inList, ids))
   }, [])
   // The list the dragged card started in. A card dragged within its own
   // list keeps its normal slot under a limit; one carried into another
@@ -877,6 +878,26 @@ export function Board({
         listId !== dragSourceListRef.current ? activeId : null
       )
       return v.hiddenCount > 0 ? v.shown.map((c) => c.id) : null
+    },
+    [limitOf]
+  )
+  /** A card dropped in from another list right below a limited list's cut
+   *  lands as its last card on screen instead (arrivalLandsBefore, board
+   *  card #14): it takes one of the N places, and the card it displaces
+   *  folds away below it, not above it. */
+  const landArrivalInView = useCallback(
+    (b: BoardView, activeId: string): BoardView => {
+      const listId = listOf(b, activeId)
+      if (!listId || listId === dragSourceListRef.current || b.board.swimlaneMode) return b
+      if (revealedRef.current.has(listId)) return b
+      const list = b.lists.find((l) => l.id === listId)
+      if (!list) return b
+      const before = arrivalLandsBefore(
+        list.cards,
+        activeId,
+        limitOf(list, activeId, dragSourceListRef.current)
+      )
+      return before ? reduceCardMove(b, activeId, before, 'before') : b
     },
     [limitOf]
   )
@@ -1155,7 +1176,7 @@ export function Board({
       const dest = boardRef.current.lists.find((l) => l.id === toListId)
       if (dest && !dest.cards.some((c) => c.id === cardId)) {
         keepOpenOnArrival(dest)
-        pinCards([cardId])
+        pinCards([cardId], toListId)
       }
       void ipc
         .mutate({
@@ -1426,7 +1447,7 @@ export function Board({
       const target = boardRef.current.lists.find((l) => l.id === toListId)
       // Appended at the end - behind "Show N more" on a limited list.
       keepOpenOnArrival(target)
-      pinCards(cards.map((c) => c.id))
+      pinCards(cards.map((c) => c.id), toListId)
       let lastId = target?.cards[target.cards.length - 1]?.id ?? null
       const moves: Mutation[] = []
       for (const c of cards) {
@@ -1978,7 +1999,10 @@ export function Board({
           activeId,
           (id) => shownIdsOf(cur, id, activeId)
         )
-        const reordered = reduceCardMove(b, activeId, aimed.overId, aimed.position)
+        const reordered = landArrivalInView(
+          reduceCardMove(b, activeId, aimed.overId, aimed.position),
+          activeId
+        )
         // A card landing in a DIFFERENT list is pinned there. Do it BEFORE
         // the synchronous flush below: that render already has
         // dragging=null (the pointerup update is SyncLane), so without the
@@ -1987,7 +2011,7 @@ export function Board({
         const destListId = listOf(reordered, activeId)
         if (destListId && destListId !== dragSourceListRef.current) {
           keepOpenOnArrival(snap?.lists.find((l) => l.id === destListId))
-          pinCards(isMulti ? [activeId, ...block] : [activeId])
+          pinCards(isMulti ? [activeId, ...block] : [activeId], destListId)
         }
         if (reordered !== b) {
           b = reordered
@@ -2025,7 +2049,7 @@ export function Board({
     // reorder above is skipped entirely. pinCards is idempotent.
     if (toId !== dragSourceListRef.current) {
       keepOpenOnArrival(snap?.lists.find((l) => l.id === toId))
-      pinCards(isMulti ? [activeId, ...block] : [activeId])
+      pinCards(isMulti ? [activeId, ...block] : [activeId], toId)
     }
 
     // Multi-card drag: re-cluster the WHOLE selection at the lead's drop

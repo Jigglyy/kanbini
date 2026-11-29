@@ -186,10 +186,11 @@ test('Shift-click range select skips cards hidden between the ends', async () =>
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 25 })
   await page.waitForTimeout(150)
   await page.mouse.up()
-  // Sorted to the true end of the list, yet still on screen.
+  // Sorted to the true end of the list, yet still on screen - taking one
+  // of the 10 places, so the list still shows 10.
   await expect.poll(async () => (await savedOrder()).at(-1)).toBe('Zzz last')
   await expect(page.locator(`[data-list-body="${ids.longId}"]`).getByText('Zzz last')).toBeVisible()
-  await expect(longCards(page)).toHaveCount(11)
+  await expect(longCards(page)).toHaveCount(10)
 
   // Let the drop animation finish (the overlay unmounts) before clicking:
   // a click that lands mid-animation is part of the drop, not a new gesture.
@@ -200,11 +201,11 @@ test('Shift-click range select skips cards hidden between the ends', async () =>
     .locator(`[data-list-body="${ids.longId}"]`)
     .getByText('Zzz last', { exact: true })
     .click({ modifiers: ['Shift'] })
-  // 10 visible + the pinned one - not all 31.
-  await expect(page.getByText('11 selected')).toBeVisible()
+  // The 10 on screen (9 + the pinned one) - not all 31.
+  await expect(page.getByText('10 selected')).toBeVisible()
 })
 
-test('a card dropped on the footer lands just below the last visible card and stays shown', async () => {
+test('a card dropped on the footer lands as the last visible card; the list still shows 10', async () => {
   const { page } = handle
   const from = (await page.getByText('Only card', { exact: true }).boundingBox())!
   const to = (await page.getByRole('button', { name: 'Show 20 more' }).boundingBox())!
@@ -215,14 +216,16 @@ test('a card dropped on the footer lands just below the last visible card and st
   await page.waitForTimeout(150)
   await page.mouse.up()
 
-  // Saved right after Card 10 - NOT at the true end behind 20 hidden cards.
-  await expect.poll(async () => (await savedOrder()).indexOf('Only card')).toBe(10)
-  // It shows (pinned for the session) and no other card was pushed out:
-  // the first 10 are all still on screen.
+  // Saved just above Card 10 - NOT at the true end behind 20 hidden cards,
+  // and not below the cut either: it's the last card on screen, and Card
+  // 10 is the first one folded away (board card #14: the list keeps
+  // showing 10 instead of growing with every drop).
+  await expect.poll(async () => (await savedOrder()).indexOf('Only card')).toBe(9)
   await expect(page.locator(`[data-card-id="${ids.onlyId}"]`)).toBeVisible()
-  await expect(longCards(page)).toHaveCount(11)
-  await expect(page.getByText('Card 10', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Show 20 more' })).toBeVisible()
+  await expect(longCards(page)).toHaveCount(10)
+  await expect(page.getByText('Card 9', { exact: true })).toBeVisible()
+  await expect(page.getByText('Card 10', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show 21 more' })).toBeVisible()
 })
 
 test('a limit set by the AI shows up live', async () => {
@@ -278,7 +281,8 @@ test('a keyboard move into a limited list keeps the moved card on screen', async
   await expect(
     page.locator(`[data-list-body="${ids.longId}"] [data-card-id="${ids.onlyId}"]`)
   ).toBeVisible()
-  await expect(longCards(page)).toHaveCount(11)
+  // It takes one of the 10 places.
+  await expect(longCards(page)).toHaveCount(10)
 })
 
 test('deleting the last visible card with the keyboard does not expand the list', async () => {
@@ -379,5 +383,30 @@ test('dragging a card into a 30-card list neither folds it mid-drag nor after th
   // open, with "Show fewer" to fold it by hand.
   await expect(longCards(page)).toHaveCount(TOTAL + 1)
   await page.getByRole('button', { name: 'Show fewer' }).click()
-  await expect(longCards(page)).toHaveCount(21) // the first 20 + the dropped card
+  await expect(longCards(page)).toHaveCount(20) // 19 + the dropped card
+})
+
+test('dragging cards in one by one keeps a "Show at most 10" list at 10', async () => {
+  // Board card #14: every card dragged in used to stay shown ON TOP of the
+  // 10, so the list kept growing. Only the latest drop stays pinned now,
+  // and it takes one of the 10 places.
+  const { page } = handle
+  const extra: string[] = []
+  for (const title of ['Mover 1', 'Mover 2', 'Mover 3']) {
+    extra.push(await mutate(d, { type: 'card.create', listId: ids.shortId, title }))
+  }
+  for (const [i, title] of ['Mover 1', 'Mover 2', 'Mover 3'].entries()) {
+    const from = (await page.getByText(title, { exact: true }).boundingBox())!
+    const to = (await page.getByText('Card 5', { exact: true }).boundingBox())!
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(from.x + from.width / 2 + 12, from.y + 12, { steps: 5 })
+    await page.mouse.move(to.x + to.width / 2, to.y + 4, { steps: 25 })
+    await page.waitForTimeout(150)
+    await page.mouse.up()
+    await expect.poll(async () => (await savedOrder()).includes(title)).toBe(true)
+    await expect(page.locator('.drag-overlay')).toHaveCount(0)
+    await expect(longCards(page)).toHaveCount(10)
+    await expect(page.locator(`[data-card-id="${extra[i]}"]`)).toBeVisible()
+  }
 })
