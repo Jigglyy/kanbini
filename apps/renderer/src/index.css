@@ -97,6 +97,16 @@ body {
 ::-webkit-scrollbar-thumb:active {
   background-color: color-mix(in oklab, var(--color-foreground) 78%, transparent);
 }
+/* A list that scrolls on its own keeps its scrollbar's room reserved
+   (scrollbar-gutter: stable on [data-list-body], board.tsx) in place of
+   its right padding, so a card is as wide whether the list scrolls or
+   not. Slimmer here so that room is the same 8px as the padding. */
+[data-list-body]::-webkit-scrollbar {
+  width: 8px;
+}
+[data-list-body]::-webkit-scrollbar-thumb {
+  border-width: 2px;
+}
 
 /* TipTap content typography. Kept minimal here instead of pulling
    @tailwindcss/typography; tuned for the dark theme + the markdown

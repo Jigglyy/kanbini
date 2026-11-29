@@ -2922,7 +2922,14 @@ const ListColumn = memo(function ListColumn({
             // the last card's shadow from being clipped by the scroller.
             // `overflow-anchor:none` for the same reason as <main>:
             // useSmoothHeight compensates above-fold growth by hand.
-            capped && 'min-h-0 overflow-y-auto pb-1 [overflow-anchor:none]'
+            // `scrollbar-gutter:stable` (in place of the right padding,
+            // with the slimmer list scrollbar in index.css) keeps a card's
+            // width the same whether the list scrolls or not. Without it a
+            // list that only just overflowed never settled: the scrollbar
+            // re-wrapped every title, the height tweens dipped the content
+            // back under the edge, the scrollbar went, and round again.
+            capped &&
+              'min-h-0 overflow-y-auto pb-1 pr-0 [scrollbar-gutter:stable] [overflow-anchor:none]'
           )}
         >
           {shown.map((card) => (
