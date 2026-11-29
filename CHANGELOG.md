@@ -9,6 +9,20 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.19.1] - 2026-11-29
+
+### Fixed
+
+- A list whose cards are just a little taller than its column no longer
+  keeps moving on its own. Hovering a card in such a list used to set
+  off a loop where the scrollbar came and went and every card kept
+  changing height. Lists now always keep room for their scrollbar, so a
+  card is as wide whether the list scrolls or not.
+- "Show at most" now holds when you move cards into a list: the card
+  you just moved in stays visible and takes one of the places, and the
+  list's last card folds into "Show N more". Before, every card you
+  moved in was shown on top, so the list kept growing.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added
