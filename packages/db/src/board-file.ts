@@ -12,6 +12,7 @@ import {
   type BoardImportSummary,
   newId,
   orderKeysBetween,
+  remapCopyButtons,
   zBoardFile,
   zBoardFileHeader
 } from '@kanbini/shared'
@@ -187,6 +188,7 @@ export function buildBoardFile(
     listAddedAt: c.listAddedAt,
     collapsed: c.collapsed,
     repeat: c.repeat ?? null,
+    copyButtons: c.copyButtons ?? null,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt
   }))
@@ -506,6 +508,8 @@ export async function importBoardFile(
         return true
       }
       const numbered = cards.map((c) => ({ c, number: keepsNumber(c.number) ? c.number : undefined }))
+      // Files buttons follow the attachments that came in with the file.
+      const buttonAttachments = new Map([...attachmentIds].filter(([from]) => kept.has(from)))
       for (const { c, number } of [
         ...numbered.filter((x) => x.number !== undefined),
         ...numbered.filter((x) => x.number === undefined)
@@ -530,6 +534,7 @@ export async function importBoardFile(
             listAddedAt: c.listAddedAt,
             collapsed: c.collapsed,
             repeat: parseRepeat(c.repeat),
+            copyButtons: remapCopyButtons(c.copyButtons, buttonAttachments),
             createdAt: c.createdAt,
             updatedAt: c.updatedAt
           })

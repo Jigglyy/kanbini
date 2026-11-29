@@ -34,6 +34,7 @@ function makeCard(
     comments: [],
     attachments: [],
     coverAttachmentId: null,
+    copyButtons: [],
     collapsed: null,
     activities: [],
     blockedBy: [],

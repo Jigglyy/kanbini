@@ -115,7 +115,7 @@ describe('card.move with missing neighbours', () => {
 })
 
 // The same rules for the other fractional-index moves. list.move is
-// reachable from MCP (kanbini_move_list); board.move and
+// reachable from MCP (kanbini_manage_list move); board.move and
 // checklistItem.move from the local HTTP API.
 
 function boardWithLists(names: string[]) {

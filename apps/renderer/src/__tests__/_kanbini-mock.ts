@@ -109,6 +109,14 @@ function makeBridge() {
     attachmentOpen: vi.fn(
       async (_id: string): Promise<{ ok: boolean; error?: string }> => ({ ok: true })
     ),
+    cardCopyButton: vi.fn(
+      async (
+        _req: { cardId: string; buttonId: string },
+        _button?: unknown
+      ): Promise<
+        { ok: true; copied: 'text' | 'files' | 'image'; count: number } | { ok: false; error: string }
+      > => ({ ok: true, copied: 'text', count: 1 })
+    ),
     linkPreviewCreate: vi.fn(
       async (_req: LinkPreviewRequest): Promise<LinkPreviewResult> => ({
         ok: false,

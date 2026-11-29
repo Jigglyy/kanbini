@@ -68,7 +68,7 @@ that never closes: a board that's yours, local, and always on.
   delete them in bulk from a floating action bar (or a right-click menu) -
   and drag the whole group between lists.
 - **Local MCP server** - a token-gated 127.0.0.1 control channel + stdio
-  server (`@kanbini/mcp`) with 30 read/write tools: cards, lists, boards,
+  server (`@kanbini/mcp`) with 15 read/write tools: cards, lists, boards,
   labels, comments, checklists, attachments, archiving, list settings
   (card limit, sort, colour, compact cards, how many to show), "waiting
   on" links, search, and a cross-board agenda.

@@ -36,6 +36,8 @@ export interface CardSummary {
   /** Waiting on a card that's still open. */
   blocked?: true
   repeat?: string
+  /** How many one-click copy buttons it has (kanbini_get_card lists them). */
+  copyButtons?: number
 }
 
 export interface ListSummary {
@@ -48,7 +50,7 @@ export interface ListSummary {
   sortMode?: string
   onEnter?: string
   cards: CardSummary[]
-  /** Cards past the per-list cap, left out (kanbini_get_list_cards
+  /** Cards past the per-list cap, left out (kanbini_get_board with listId
    *  pages through them). */
   moreCards?: number
 }
@@ -113,6 +115,7 @@ export function summarizeCard(card: CardView, labelNames: ReadonlyMap<string, st
   if (card.attachments.length > 0) s.attachments = card.attachments.length
   if (!card.completed && isBlockedBy(card.blockedBy)) s.blocked = true
   if (card.repeat) s.repeat = describeRepeat(card.repeat)
+  if (card.copyButtons.length > 0) s.copyButtons = card.copyButtons.length
   return s
 }
 

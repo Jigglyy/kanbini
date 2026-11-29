@@ -24,6 +24,7 @@ function makeCard(overrides: Partial<CardView> = {}): CardView {
     comments: [],
     attachments: [],
     coverAttachmentId: null,
+    copyButtons: [],
     activities: [],
     blockedBy: [],
     blocking: [],

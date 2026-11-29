@@ -52,8 +52,8 @@ afterAll(async () => {
   if (createdCardId) {
     await client
       .callTool({
-        name: 'kanbini_delete_card',
-        arguments: { id: createdCardId }
+        name: 'kanbini_delete',
+        arguments: { what: 'card', id: createdCardId }
       })
       .catch(() => {})
   }
@@ -67,15 +67,9 @@ describe('MCP write tools', () => {
     const names = tools.map((t) => t.name)
     expect(names).toEqual(
       expect.arrayContaining([
-        'kanbini_create_card',
-        'kanbini_update_card',
-        'kanbini_move_card',
-        'kanbini_delete_card',
-        'kanbini_set_card_labels',
-        'kanbini_post_comment',
-        'kanbini_create_checklist',
-        'kanbini_add_checklist_item',
-        'kanbini_toggle_checklist_item'
+        'kanbini_manage_card',
+        'kanbini_manage_comment',
+        'kanbini_manage_checklist'
       ])
     )
   })
@@ -96,24 +90,28 @@ describe('MCP write tools', () => {
     // 1. Create.
     const created = unwrap<{ id: string }>(
       await client.callTool({
-        name: 'kanbini_create_card',
-        arguments: { listId: target!.id, title: 'MCP write-smoke card' }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'create', listId: target!.id, title: 'MCP write-smoke card' }
       }),
       'create_card'
     )
     createdCardId = created.id
     expect(created.id).toBeTruthy()
 
-    // 2. Update description + due.
-    const dueAt = Date.now() + 7 * 24 * 60 * 60 * 1000
+    // 2. Update description + due (a day; stored as its local midnight).
+    const week = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const due = `${week.getFullYear()}-${pad(week.getMonth() + 1)}-${pad(week.getDate())}`
+    const dueAt = new Date(week.getFullYear(), week.getMonth(), week.getDate()).getTime()
     unwrap(
       await client.callTool({
-        name: 'kanbini_update_card',
+        name: 'kanbini_manage_card',
         arguments: {
+          action: 'update',
           id: created.id,
           patch: {
             description: 'Body written via MCP write tools.',
-            dueAt
+            due
           }
         }
       }),
@@ -123,8 +121,9 @@ describe('MCP write tools', () => {
     // 3. Post an AI-authored comment.
     unwrap(
       await client.callTool({
-        name: 'kanbini_post_comment',
+        name: 'kanbini_manage_comment',
         arguments: {
+          action: 'post',
           cardId: created.id,
           body: 'Comment from the MCP write-smoke test.'
         }
@@ -135,29 +134,29 @@ describe('MCP write tools', () => {
     // 4. Add a checklist + two items, toggle one done.
     const cl = unwrap<{ id: string }>(
       await client.callTool({
-        name: 'kanbini_create_checklist',
-        arguments: { cardId: created.id, name: 'Smoke steps' }
+        name: 'kanbini_manage_checklist',
+        arguments: { action: 'create', cardId: created.id, name: 'Smoke steps' }
       }),
       'create_checklist'
     )
     const item1 = unwrap<{ id: string }>(
       await client.callTool({
-        name: 'kanbini_add_checklist_item',
-        arguments: { checklistId: cl.id, text: 'First item' }
+        name: 'kanbini_manage_checklist',
+        arguments: { action: 'add_item', checklistId: cl.id, text: 'First item' }
       }),
       'add_item_1'
     )
     unwrap(
       await client.callTool({
-        name: 'kanbini_add_checklist_item',
-        arguments: { checklistId: cl.id, text: 'Second item' }
+        name: 'kanbini_manage_checklist',
+        arguments: { action: 'add_item', checklistId: cl.id, text: 'Second item' }
       }),
       'add_item_2'
     )
     unwrap(
       await client.callTool({
-        name: 'kanbini_toggle_checklist_item',
-        arguments: { id: item1.id, completed: true }
+        name: 'kanbini_manage_checklist',
+        arguments: { action: 'update_item', id: item1.id, completed: true }
       }),
       'toggle_item'
     )
@@ -200,8 +199,8 @@ describe('MCP write tools', () => {
     // 6. Delete + verify gone.
     unwrap(
       await client.callTool({
-        name: 'kanbini_delete_card',
-        arguments: { id: created.id }
+        name: 'kanbini_delete',
+        arguments: { what: 'card', id: created.id }
       }),
       'delete_card'
     )
@@ -215,9 +214,10 @@ describe('MCP write tools', () => {
 
   it('rejects an unknown card update with a tool error (not a transport crash)', async () => {
     const res = (await client.callTool({
-      name: 'kanbini_update_card',
+      name: 'kanbini_manage_card',
       arguments: {
-        id: 'nope',
+        action: 'update',
+        id: '01900000-0000-7000-8000-000000000000',
         patch: { title: 'never' }
       }
     })) as { isError?: boolean }
@@ -227,5 +227,14 @@ describe('MCP write tools', () => {
     // successful tool result; the test confirms the round-trip stays
     // clean instead of crashing the channel.
     expect(res.isError).toBeFalsy()
+  })
+
+  it('reads anything that is not an id or #number as a title, which needs a board', async () => {
+    const res = (await client.callTool({
+      name: 'kanbini_manage_card',
+      arguments: { action: 'update', id: 'nope', patch: { title: 'never' } }
+    })) as { isError?: boolean; content?: Array<{ text?: string }> }
+    expect(res.isError).toBe(true)
+    expect(res.content?.[0]?.text).toMatch(/read as a card title.*pass `boardId`/)
   })
 })

@@ -7,6 +7,7 @@ import {
   cardNumberNeedsBoardMessage,
   fillMissingCardNumbers,
   parseCardNumberRef,
+  visibleCopyButtons,
   type AgendaCandidate,
   type AgendaOptions
 } from '@kanbini/shared'
@@ -120,6 +121,8 @@ interface ExportDump {
     collapsed?: boolean | null
     /** Repeat rule JSON. Absent in exports written before it existed. */
     repeat?: unknown
+    /** Copy buttons JSON. Absent in exports written before them. */
+    copyButtons?: unknown
     createdAt: number
     updatedAt: number
   }>
@@ -848,6 +851,7 @@ function buildCardView(
     comments,
     attachments,
     coverAttachmentId: c.coverAttachmentId,
+    copyButtons: visibleCopyButtons(c.copyButtons, attachments.map((a) => a.id)),
     activities,
     blockedBy: idx.deps.blockedBy.get(c.id) ?? [],
     blocking: idx.deps.blocking.get(c.id) ?? []

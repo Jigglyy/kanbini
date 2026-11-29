@@ -8,6 +8,9 @@ import type {
   AgendaView,
   AppInfo,
   AttachmentOpenResult,
+  CopyButton,
+  CopyButtonRequest,
+  CopyButtonResult,
   AttachmentView,
   BoardBackground,
   BoardExportRequest,
@@ -60,6 +63,7 @@ declare global {
       attachmentPasteImage: (cardId: string) => Promise<AttachmentView | null>
       attachmentAddFiles: (cardId: string, files: File[]) => Promise<AttachmentView[]>
       attachmentOpen: (id: string) => Promise<AttachmentOpenResult>
+      cardCopyButton: (req: CopyButtonRequest, button?: CopyButton) => Promise<CopyButtonResult>
       linkPreviewCreate: (
         req: LinkPreviewRequest
       ) => Promise<LinkPreviewResult>

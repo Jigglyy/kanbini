@@ -105,6 +105,20 @@ const pass = (channel: string) => (arg?: unknown) => call(channel, arg)
     return added.filter(Boolean)
   },
   attachmentOpen: unavailable('Opening a file in an app'),
+  // The page has the button; the browser's own clipboard takes text. A
+  // browser can't put files on the clipboard, so files buttons stay on
+  // the desktop app.
+  cardCopyButton: async (_req: unknown, button?: { kind: string; text?: string }) => {
+    if (button?.kind !== 'text' || button.text === undefined) {
+      return { ok: false, error: 'Copying files works in the desktop app.' }
+    }
+    try {
+      await navigator.clipboard.writeText(button.text)
+      return { ok: true, copied: 'text', count: 1 }
+    } catch {
+      return { ok: false, error: "The browser didn't allow copying." }
+    }
+  },
   linkPreviewCreate: pass(IPC.linkPreviewCreate),
   exportNow: pass(IPC.exportNow),
   importFolder: unavailable('Restoring from an export folder (use a backup from the list instead)'),

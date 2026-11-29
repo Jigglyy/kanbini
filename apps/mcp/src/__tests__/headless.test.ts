@@ -450,6 +450,18 @@ describe('headless readers vs live @kanbini/db', () => {
       })
       applyMutation(db2, { type: 'card.update', id: c, patch: { completed: true } })
       applyMutation(db2, { type: 'card.update', id: b, patch: { archived: true } })
+      // Copy buttons, one pointing at an attachment the card no longer
+      // has: both readers hide that id the same way.
+      applyMutation(db2, {
+        type: 'card.update',
+        id: d,
+        patch: {
+          copyButtons: [
+            { id: 'b1', label: 'Prompt', kind: 'text', text: 'Hello' },
+            { id: 'b2', label: 'Gone', kind: 'files', attachmentIds: ['01900000-0000-7000-8000-00000000dead'] }
+          ]
+        }
+      })
 
       const root = join(tmpRoot, 'deps-parity')
       const exDir = join(root, 'export')
@@ -473,6 +485,9 @@ describe('headless readers vs live @kanbini/db', () => {
       }
       expect(headlessCardView(legacy, a)!.blockedBy).toEqual([])
       expect(headlessCardView(snap!, d)!.repeat).toEqual({ unit: 'week', every: 2 })
+      expect(headlessCardView(snap!, d)!.copyButtons).toEqual([
+        { id: 'b1', label: 'Prompt', kind: 'text', text: 'Hello' }
+      ])
     } finally {
       close()
     }
@@ -789,8 +804,8 @@ describe('MCP server falls back to the export when the app is closed', () => {
 
   it('write tools error with a clear "app is not running" message', async () => {
     const res = (await client.callTool({
-      name: 'kanbini_create_board',
-      arguments: { name: 'should fail offline' }
+      name: 'kanbini_manage_board',
+      arguments: { action: 'create', name: 'should fail offline' }
     })) as { content: Array<{ text: string }>; isError?: boolean }
     expect(res.isError).toBe(true)
     expect(res.content[0]!.text).toMatch(/is not running/i)

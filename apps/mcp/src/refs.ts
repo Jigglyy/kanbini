@@ -10,7 +10,9 @@ import {
 //
 //   - an id (passed through as-is),
 //   - a board, list or label by its exact name (case-insensitive),
-//   - a card by its number (`#142` or `142`),
+//   - a card by its number (`#142` or `142`) or its exact title (any
+//     case), which saves the AI a search before every "the X card",
+//   - a checklist item by its text (or position) on a card,
 //   - inside kanbini_batch, `$name`: the thing an earlier step made with
 //     `ref: "name"`.
 //
@@ -74,6 +76,73 @@ export function findList(view: BoardView, ref: string): BoardView['lists'][numbe
 export function findLabel(view: BoardView, ref: string): string {
   if (looksLikeId(ref)) return ref.trim()
   return pickByName(view.labels, ref, 'label', `on "${view.board.name}"`).id
+}
+
+/** A card on the board by its exact title (any case, spaces folded),
+ *  among the open lists. Two cards with that title is an error naming
+ *  their numbers, never a guess. */
+export function findCardByTitle(view: BoardView, title: string): CardView {
+  const want = norm(title)
+  const hits = view.lists
+    .filter((l) => !l.closed)
+    .flatMap((l) => l.cards.filter((c) => norm(c.title) === want).map((c) => ({ c, list: l.name })))
+  if (hits.length === 1) return hits[0]!.c
+  if (hits.length > 1) {
+    throw new Error(
+      `${hits.length} cards on "${view.board.name}" are titled "${title}" (` +
+        hits.map((h) => `#${h.c.number} in ${h.list}`).join(', ') +
+        '); name the one you mean by its number.'
+    )
+  }
+  throw new Error(
+    `No card titled "${title}" on "${view.board.name}". Use its #number, or find it with ` +
+      'kanbini_search_cards.'
+  )
+}
+
+/** What a card argument is: an id, a #number, or (anything else) a title. */
+export function cardRefKind(ref: string): 'id' | 'number' | 'title' {
+  if (looksLikeId(ref)) return 'id'
+  return parseCardNumberRef(ref) !== null ? 'number' : 'title'
+}
+
+/** One checklist item on a card: by its text (any case) or its 1-based
+ *  position, in the checklist named `checklist` or, without one, in any of
+ *  the card's checklists (a position then needs the card to have just
+ *  one). Saves a card read before "tick X". */
+export function findChecklistItem(
+  card: CardView,
+  item: string | number,
+  checklist?: string
+): string {
+  const where = `on "${card.title}"`
+  const lists = checklist === undefined
+    ? card.checklists
+    : card.checklists.filter((cl) => norm(cl.name) === norm(checklist))
+  if (checklist !== undefined && lists.length === 0) {
+    throw new Error(
+      `No checklist named "${checklist}" ${where}. Its checklists: ` +
+        quoteList(card.checklists.map((cl) => cl.name)) + '.'
+    )
+  }
+  if (typeof item === 'number') {
+    if (lists.length !== 1) {
+      throw new Error(
+        `"${card.title}" has ${lists.length} checklists, so a position needs \`checklist\` ` +
+          `(one of ${quoteList(card.checklists.map((cl) => cl.name))}), or name the item by its text.`
+      )
+    }
+    const found = lists[0]!.items[item - 1]
+    if (!found) throw new Error(`"${lists[0]!.name}" ${where} has ${lists[0]!.items.length} items, not ${item}.`)
+    return found.id
+  }
+  const hits = lists.flatMap((cl) => cl.items.filter((i) => norm(i.text) === norm(item)))
+  if (hits.length === 1) return hits[0]!.id
+  const texts = lists.flatMap((cl) => cl.items.map((i) => i.text))
+  if (hits.length > 1) {
+    throw new Error(`${hits.length} items ${where} read "${item}"; pass \`checklist\`, or the item's id.`)
+  }
+  throw new Error(`No checklist item "${item}" ${where}. Its items: ${quoteList(texts)}.`)
 }
 
 export function findCardByNumber(view: BoardView, n: number): CardView | null {
@@ -200,8 +269,15 @@ export class Resolver {
     const fromRef = this.ref(ref)
     if (fromRef) return fromRef
     if (isBatchRef(ref)) this.id(ref) // throws "unknown ref"
+    if (looksLikeId(ref)) return ref.trim()
     const n = parseCardNumberRef(ref)
-    if (n === null) return ref.trim()
+    if (n === null) {
+      const boardId = await this.needBoard(
+        boardRef,
+        `"${ref}" is not a card id or #number, so it is read as a card title, which`
+      )
+      return findCardByTitle(await this.requireView(boardId), ref).id
+    }
     const boardId = await this.needBoard(boardRef, `"${ref}" is a card number, and numbers are per board, so it`)
     const view = await this.view(boardId)
     const inView = view ? findCardByNumber(view, n) : null

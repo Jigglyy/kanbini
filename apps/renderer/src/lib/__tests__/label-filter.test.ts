@@ -24,6 +24,7 @@ function makeCard(id: string, labelIds: string[]): CardView {
     comments: [],
     attachments: [],
     coverAttachmentId: null,
+    copyButtons: [],
     collapsed: null,
     activities: [],
     blockedBy: [],

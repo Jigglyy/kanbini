@@ -369,6 +369,7 @@ describe('buildNote (v2 format)', () => {
       comments: [],
       attachments: [],
       coverAttachmentId: null,
+      copyButtons: [],
       collapsed: null,
       activities: [],
       blockedBy: [],

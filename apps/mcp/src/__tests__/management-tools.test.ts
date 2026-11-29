@@ -93,20 +93,22 @@ const getBoard = (boardId: string) =>
 /** A fresh board with `lists` columns and `cardsPerList` cards in the
  *  first one, so each test owns its fixtures. */
 async function makeBoard(lists = ['Todo', 'Doing', 'Done'], cardTitles = ['c1']) {
-  const { id: boardId } = await call<{ id: string }>('kanbini_create_board', {
+  const { id: boardId } = await call<{ id: string }>('kanbini_manage_board', {
+    action: 'create',
     name: 'Mgmt'
   })
   const listIds: string[] = []
   for (const name of lists) {
     listIds.push(
-      (await call<{ id: string }>('kanbini_create_list', { boardId, name })).id
+      (await call<{ id: string }>('kanbini_manage_list', { action: 'create', boardId, name })).id
     )
   }
   const cardIds: string[] = []
   for (const title of cardTitles) {
     cardIds.push(
       (
-        await call<{ id: string }>('kanbini_create_card', {
+        await call<{ id: string }>('kanbini_manage_card', {
+          action: 'create',
           listId: listIds[0],
           title
         })
@@ -117,32 +119,97 @@ async function makeBoard(lists = ['Todo', 'Doing', 'Done'], cardTitles = ['c1'])
 }
 
 describe('tool registry', () => {
-  it('lists every management tool', async () => {
+  // Board card #13: one tool per thing with an `action`, so the AI picks
+  // from 15 tools instead of 42 (Glama scores 16+ tools down), and every
+  // delete in kanbini_delete alone.
+  it('lists exactly the grouped tool set', async () => {
     const { tools } = await client.listTools()
-    const names = new Set(tools.map((t) => t.name))
-    for (const n of [
-      'kanbini_update_board',
-      'kanbini_update_list',
-      'kanbini_move_list',
-      'kanbini_create_label',
-      'kanbini_update_label',
-      'kanbini_delete_label',
-      'kanbini_archive_card',
-      'kanbini_archive_list',
-      'kanbini_archive_board',
-      'kanbini_list_archived',
-      'kanbini_add_attachment',
-      'kanbini_delete_attachment'
-    ]) {
-      expect(names, n).toContain(n)
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      [
+        'kanbini_list_boards',
+        'kanbini_get_board',
+        'kanbini_get_card',
+        'kanbini_search_cards',
+        'kanbini_get_agenda',
+        'kanbini_list_archived',
+        'kanbini_manage_card',
+        'kanbini_manage_list',
+        'kanbini_manage_board',
+        'kanbini_manage_checklist',
+        'kanbini_manage_comment',
+        'kanbini_manage_label',
+        'kanbini_add_attachment',
+        'kanbini_delete',
+        'kanbini_batch'
+      ].sort()
+    )
+  })
+
+  it('marks reads read-only, only delete and batch destructive, nothing reaching outside', async () => {
+    const { tools } = await client.listTools()
+    for (const t of tools) {
+      expect(t.annotations?.openWorldHint, t.name).toBe(false)
+      const read = /^kanbini_(list|get|search)_/.test(t.name)
+      expect(t.annotations?.readOnlyHint, t.name).toBe(read)
+      if (!read) {
+        const deletes = t.name === 'kanbini_delete' || t.name === 'kanbini_batch'
+        expect(t.annotations?.destructiveHint, t.name).toBe(deletes)
+      }
     }
+  })
+
+  it('keeps every delete in kanbini_delete', async () => {
+    const { tools } = await client.listTools()
+    for (const t of tools.filter((x) => x.name.startsWith('kanbini_manage_'))) {
+      const actions = (t.inputSchema.properties as Record<string, { enum?: string[] }>)['action']!.enum!
+      expect(actions.filter((a) => a.includes('delete')), t.name).toEqual([])
+    }
+    const del = tools.find((t) => t.name === 'kanbini_delete')!
+    expect((del.inputSchema.properties as Record<string, { enum: string[] }>)['what']!.enum.sort()).toEqual(
+      ['attachment', 'board', 'card', 'checklist', 'checklist_item', 'comment', 'label', 'list']
+    )
+    expect(del.inputSchema.required).toEqual(expect.arrayContaining(['what', 'id']))
+  })
+
+  it('describes every argument of every tool', async () => {
+    const { tools } = await client.listTools()
+    for (const t of tools) {
+      expect(t.title, t.name).toBeTruthy()
+      const props = (t.inputSchema.properties ?? {}) as Record<string, { description?: string }>
+      for (const [arg, schema] of Object.entries(props)) {
+        expect(schema.description, `${t.name}.${arg}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('names every action of a grouped tool in its description', async () => {
+    const { tools } = await client.listTools()
+    for (const t of tools.filter((x) => /^kanbini_(manage_|delete)/.test(x.name))) {
+      const props = t.inputSchema.properties as Record<string, { enum?: string[] }>
+      const actions = (props['action'] ?? props['what'])!.enum!
+      for (const a of actions) expect(t.description, `${t.name} ${a}`).toContain(`- ${a}:`)
+    }
+  })
+
+  it('refuses an argument the chosen action does not take, naming the ones it does', async () => {
+    const { boardId, listIds } = await makeBoard(['Todo'], [])
+    const text = await callError('kanbini_manage_card', {
+      action: 'create',
+      boardId,
+      listId: listIds[0],
+      title: 'x',
+      labelIds: ['a']
+    })
+    expect(text).toContain('labelIds')
+    expect(text).toMatch(/create takes: listId, boardId, title/)
   })
 })
 
 describe('labels', () => {
   it('creates a label from a palette name, storing the exact swatch', async () => {
     const { boardId, cardIds } = await makeBoard()
-    const { id } = await call<{ id: string }>('kanbini_create_label', {
+    const { id } = await call<{ id: string }>('kanbini_manage_label', {
+      action: 'create',
       boardId,
       name: 'Bug',
       color: 'Red'
@@ -152,24 +219,26 @@ describe('labels', () => {
       { id, name: 'Bug', color: resolveAccentColor('red') }
     ])
     // And it's immediately assignable.
-    await call('kanbini_set_card_labels', { id: cardIds[0], labelIds: [id] })
+    await call('kanbini_manage_card', { action: 'set_labels', id: cardIds[0], labelIds: [id] })
     expect((await getBoard(boardId)).lists[0]!.cards[0]!.labelIds).toEqual([id])
   })
 
   it('passes a raw CSS colour through unchanged', async () => {
     const { boardId } = await makeBoard()
-    await call('kanbini_create_label', { boardId, name: 'Hex', color: '#123456' })
+    await call('kanbini_manage_label', { action: 'create', boardId, name: 'Hex', color: '#123456' })
     expect((await getBoard(boardId)).labels[0]!.color).toBe('#123456')
   })
 
   it('renames and recolours a label', async () => {
     const { boardId } = await makeBoard()
-    const { id } = await call<{ id: string }>('kanbini_create_label', {
+    const { id } = await call<{ id: string }>('kanbini_manage_label', {
+      action: 'create',
       boardId,
       name: 'Old',
       color: 'blue'
     })
-    await call('kanbini_update_label', {
+    await call('kanbini_manage_label', {
+      action: 'update',
       id,
       patch: { name: 'New', color: 'green' }
     })
@@ -182,15 +251,16 @@ describe('labels', () => {
 
   it('deleting a label removes it from every card', async () => {
     const { boardId, cardIds } = await makeBoard(['L'], ['a', 'b'])
-    const { id } = await call<{ id: string }>('kanbini_create_label', {
+    const { id } = await call<{ id: string }>('kanbini_manage_label', {
+      action: 'create',
       boardId,
       name: 'Tmp',
       color: 'amber'
     })
     for (const c of cardIds) {
-      await call('kanbini_set_card_labels', { id: c, labelIds: [id] })
+      await call('kanbini_manage_card', { action: 'set_labels', id: c, labelIds: [id] })
     }
-    await call('kanbini_delete_label', { id })
+    await call('kanbini_delete', { what: 'label', id })
     const view = await getBoard(boardId)
     expect(view.labels).toEqual([])
     expect(view.lists[0]!.cards.every((c) => c.labelIds.length === 0)).toBe(true)
@@ -199,12 +269,14 @@ describe('labels', () => {
   it('refuses to put another board\'s label on a card', async () => {
     const a = await makeBoard()
     const b = await makeBoard()
-    const { id: foreign } = await call<{ id: string }>('kanbini_create_label', {
+    const { id: foreign } = await call<{ id: string }>('kanbini_manage_label', {
+      action: 'create',
       boardId: b.boardId,
       name: 'Theirs',
       color: 'pink'
     })
-    const err = await callError('kanbini_set_card_labels', {
+    const err = await callError('kanbini_manage_card', {
+      action: 'set_labels',
       id: a.cardIds[0],
       labelIds: [foreign]
     })
@@ -213,7 +285,8 @@ describe('labels', () => {
 
   it('rejects an over-long colour at the tool boundary', async () => {
     const { boardId } = await makeBoard()
-    await callError('kanbini_create_label', {
+    await callError('kanbini_manage_label', {
+      action: 'create',
       boardId,
       name: 'X',
       color: 'x'.repeat(40)
@@ -224,20 +297,21 @@ describe('labels', () => {
 describe('list settings', () => {
   it('sets and clears a WIP limit', async () => {
     const { boardId, listIds } = await makeBoard()
-    await call('kanbini_update_list', { id: listIds[0], patch: { wipLimit: 3 } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { wipLimit: 3 } })
     expect((await getBoard(boardId)).lists[0]!.wipLimit).toBe(3)
-    await call('kanbini_update_list', { id: listIds[0], patch: { wipLimit: null } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { wipLimit: null } })
     expect((await getBoard(boardId)).lists[0]!.wipLimit).toBeNull()
   })
 
   it('rejects a non-positive WIP limit', async () => {
     const { listIds } = await makeBoard()
-    await callError('kanbini_update_list', { id: listIds[0], patch: { wipLimit: 0 } })
+    await callError('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { wipLimit: 0 } })
   })
 
   it('applies a sort mode, and "manual" switches it off', async () => {
     const { boardId, listIds } = await makeBoard(['L'], ['cherry', 'apple', 'banana'])
-    await call('kanbini_update_list', {
+    await call('kanbini_manage_list', {
+      action: 'update',
       id: listIds[0],
       patch: { sortMode: 'title-asc' }
     })
@@ -245,7 +319,7 @@ describe('list settings', () => {
     expect(list.sortMode).toBe('title-asc')
     expect(list.cards.map((c) => c.title)).toEqual(['apple', 'banana', 'cherry'])
 
-    await call('kanbini_update_list', { id: listIds[0], patch: { sortMode: 'manual' } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { sortMode: 'manual' } })
     list = (await getBoard(boardId)).lists[0]!
     expect(list.sortMode).toBeNull()
     // Freezing to manual keeps the order that was on screen.
@@ -254,7 +328,8 @@ describe('list settings', () => {
 
   it('rejects an unknown sort mode', async () => {
     const { listIds } = await makeBoard()
-    await callError('kanbini_update_list', {
+    await callError('kanbini_manage_list', {
+      action: 'update',
       id: listIds[0],
       patch: { sortMode: 'random' }
     })
@@ -262,14 +337,15 @@ describe('list settings', () => {
 
   it('renames and recolours a list, and clears the colour', async () => {
     const { boardId, listIds } = await makeBoard()
-    await call('kanbini_update_list', {
+    await call('kanbini_manage_list', {
+      action: 'update',
       id: listIds[0],
       patch: { name: 'Backlog', color: 'teal' }
     })
     let list = (await getBoard(boardId)).lists[0]!
     expect(list.name).toBe('Backlog')
     expect(list.color).toBe(resolveAccentColor('teal'))
-    await call('kanbini_update_list', { id: listIds[0], patch: { color: null } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { color: null } })
     list = (await getBoard(boardId)).lists[0]!
     expect(list.color).toBeNull()
   })
@@ -277,13 +353,13 @@ describe('list settings', () => {
   it('an on-enter "complete" rule completes a card moved in', async () => {
     const { boardId, listIds, cardIds } = await makeBoard()
     const doneId = listIds[2]!
-    await call('kanbini_update_list', { id: doneId, patch: { onEnter: 'complete' } })
+    await call('kanbini_manage_list', { action: 'update', id: doneId, patch: { onEnter: 'complete' } })
     expect((await getBoard(boardId)).lists[2]!.onEnter).toEqual({ kind: 'complete' })
-    await call('kanbini_move_card', { id: cardIds[0], toListId: doneId })
+    await call('kanbini_manage_card', { action: 'move', id: cardIds[0], toListId: doneId })
     const done = (await getBoard(boardId)).lists[2]!
     expect(done.cards[0]!.completed).toBe(true)
 
-    await call('kanbini_update_list', { id: doneId, patch: { onEnter: null } })
+    await call('kanbini_manage_list', { action: 'update', id: doneId, patch: { onEnter: null } })
     expect((await getBoard(boardId)).lists[2]!.onEnter).toBeNull()
   })
 
@@ -291,10 +367,10 @@ describe('list settings', () => {
     const { boardId, listIds } = await makeBoard(['A', 'B', 'C'], [])
     const [a, b, c] = listIds
     // C to the far left.
-    await call('kanbini_move_list', { id: c, afterId: a })
+    await call('kanbini_manage_list', { action: 'move', id: c, afterId: a })
     expect((await getBoard(boardId)).lists.map((l) => l.name)).toEqual(['C', 'A', 'B'])
     // A to the far right, after B.
-    await call('kanbini_move_list', { id: a, beforeId: b })
+    await call('kanbini_manage_list', { action: 'move', id: a, beforeId: b })
     expect((await getBoard(boardId)).lists.map((l) => l.name)).toEqual(['C', 'B', 'A'])
   })
 })
@@ -312,7 +388,7 @@ describe('card density', () => {
     const card = async () =>
       ((await getBoard(boardId)).lists[0] as unknown as DensityList).cards[0]!
     for (const collapsed of [true, false, null]) {
-      await call('kanbini_update_card', { id: cardIds[0], patch: { collapsed } })
+      await call('kanbini_manage_card', { action: 'update', id: cardIds[0], patch: { collapsed } })
       expect((await card()).collapsed).toBe(collapsed)
     }
   })
@@ -320,22 +396,22 @@ describe('card density', () => {
   it('sets a list compact with "compact" and back with "full"', async () => {
     const { boardId, listIds } = await makeBoard()
     const list = async () => (await getBoard(boardId)).lists[0] as unknown as DensityList
-    await call('kanbini_update_list', { id: listIds[0], patch: { cardDensity: 'compact' } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { cardDensity: 'compact' } })
     expect((await list()).cardDensity).toBe('compact')
-    await call('kanbini_update_list', { id: listIds[0], patch: { cardDensity: 'full' } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { cardDensity: 'full' } })
     // "full" is the stored null - the AI never has to know that.
     expect((await list()).cardDensity).toBeNull()
   })
 
   it('sets a visible-card limit but still reads every card', async () => {
     const { boardId, listIds } = await makeBoard(['L'], ['a', 'b', 'c', 'd'])
-    await call('kanbini_update_list', { id: listIds[0], patch: { visibleCardLimit: 2 } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { visibleCardLimit: 2 } })
     const list = (await getBoard(boardId)).lists[0] as unknown as DensityList
     expect(list.visibleCardLimit).toBe(2)
     expect(list.cards).toHaveLength(4)
-    await call('kanbini_update_list', { id: listIds[0], patch: { visibleCardLimit: 0 } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { visibleCardLimit: 0 } })
     expect(((await getBoard(boardId)).lists[0] as unknown as DensityList).visibleCardLimit).toBe(0)
-    await call('kanbini_update_list', { id: listIds[0], patch: { visibleCardLimit: null } })
+    await call('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { visibleCardLimit: null } })
     expect(
       ((await getBoard(boardId)).lists[0] as unknown as DensityList).visibleCardLimit
     ).toBeNull()
@@ -343,16 +419,17 @@ describe('card density', () => {
 
   it('rejects an out-of-range limit and an unknown density at the tool boundary', async () => {
     const { listIds } = await makeBoard()
-    await callError('kanbini_update_list', { id: listIds[0], patch: { visibleCardLimit: -1 } })
-    await callError('kanbini_update_list', { id: listIds[0], patch: { visibleCardLimit: 5000 } })
-    await callError('kanbini_update_list', { id: listIds[0], patch: { cardDensity: 'tiny' } })
+    await callError('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { visibleCardLimit: -1 } })
+    await callError('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { visibleCardLimit: 5000 } })
+    await callError('kanbini_manage_list', { action: 'update', id: listIds[0], patch: { cardDensity: 'tiny' } })
   })
 })
 
 describe('board settings', () => {
   it('renames, recolours, and pins a board', async () => {
     const { boardId } = await makeBoard()
-    await call('kanbini_update_board', {
+    await call('kanbini_manage_board', {
+      action: 'update',
       id: boardId,
       patch: { name: 'Renamed', color: 'indigo', pinned: true }
     })
@@ -370,7 +447,7 @@ describe('archiving', () => {
   it('archives a card out of the board view and restores it in place', async () => {
     const { boardId, cardIds } = await makeBoard(['L'], ['a', 'b', 'c'])
     const [, middle] = cardIds
-    await call('kanbini_archive_card', { id: middle, archived: true })
+    await call('kanbini_manage_card', { action: 'archive', id: middle, archived: true })
     expect((await getBoard(boardId)).lists[0]!.cards.map((c) => c.title)).toEqual([
       'a',
       'c'
@@ -385,7 +462,7 @@ describe('archiving', () => {
     expect((await call<{ title: string }>('kanbini_get_card', { id: middle })).title).toBe(
       'b'
     )
-    await call('kanbini_archive_card', { id: middle, archived: false })
+    await call('kanbini_manage_card', { action: 'archive', id: middle, archived: false })
     expect((await getBoard(boardId)).lists[0]!.cards.map((c) => c.title)).toEqual([
       'a',
       'b',
@@ -395,21 +472,21 @@ describe('archiving', () => {
 
   it('archives a list (flagged in the board view) and restores it', async () => {
     const { boardId, listIds } = await makeBoard()
-    await call('kanbini_archive_list', { id: listIds[1], archived: true })
+    await call('kanbini_manage_list', { action: 'archive', id: listIds[1], archived: true })
     expect((await getBoard(boardId)).lists[1]!.closed).toBe(true)
     const archived = await call<{ lists: Array<{ id: string; name: string }> }>(
       'kanbini_list_archived',
       { boardId }
     )
     expect(archived.lists.map((l) => l.id)).toEqual([listIds[1]])
-    await call('kanbini_archive_list', { id: listIds[1], archived: false })
+    await call('kanbini_manage_list', { action: 'archive', id: listIds[1], archived: false })
     expect((await getBoard(boardId)).lists[1]!.closed).toBe(false)
   })
 
   it('flags a card whose list is also archived', async () => {
     const { boardId, listIds, cardIds } = await makeBoard()
-    await call('kanbini_archive_card', { id: cardIds[0], archived: true })
-    await call('kanbini_archive_list', { id: listIds[0], archived: true })
+    await call('kanbini_manage_card', { action: 'archive', id: cardIds[0], archived: true })
+    await call('kanbini_manage_list', { action: 'archive', id: listIds[0], archived: true })
     const archived = await call<{ cards: Array<{ listClosed: boolean }> }>(
       'kanbini_list_archived',
       { boardId }
@@ -423,14 +500,17 @@ describe('archiving', () => {
       (
         await call<Array<{ id: string; archived: boolean }>>('kanbini_list_boards', {})
       ).find((b) => b.id === boardId)?.archived
-    await call('kanbini_archive_board', { id: boardId, archived: true })
+    await call('kanbini_manage_board', { action: 'archive', id: boardId, archived: true })
     expect(await flag()).toBe(true)
-    await call('kanbini_archive_board', { id: boardId, archived: false })
+    await call('kanbini_manage_board', { action: 'archive', id: boardId, archived: false })
     expect(await flag()).toBe(false)
   })
 
-  it('list_archived returns null for an unknown board', async () => {
-    expect(await call('kanbini_list_archived', { boardId: 'nope' })).toBeNull()
+  it('list_archived returns null for an unknown board id, and names the boards for a name', async () => {
+    expect(
+      await call('kanbini_list_archived', { boardId: '01900000-0000-7000-8000-000000000000' })
+    ).toBeNull()
+    expect(await callError('kanbini_list_archived', { boardId: 'nope' })).toMatch(/No board named "nope"/)
   })
 })
 
@@ -489,7 +569,8 @@ describe('attachments', () => {
       encoding: 'base64'
     })
     expect(readFileSync(onDisk(added.relPath))).toEqual(png)
-    await call('kanbini_update_card', {
+    await call('kanbini_manage_card', {
+      action: 'update',
       id: cardIds[0],
       patch: { coverAttachmentId: added.id }
     })
@@ -543,11 +624,11 @@ describe('attachments', () => {
 
   it('reports a missing card without leaving a file behind', async () => {
     const err = await callError('kanbini_add_attachment', {
-      cardId: 'no-such-card',
+      cardId: '01900000-0000-7000-8000-000000000000',
       filename: 'a.txt',
       content: 'x'
     })
-    expect(err).toMatch(/card no-such-card not found/)
+    expect(err).toMatch(/not found/)
   })
 
   it('deletes an attachment AND its file', async () => {
@@ -558,7 +639,7 @@ describe('attachments', () => {
       content: 'bye'
     })
     expect(existsSync(onDisk(added.relPath))).toBe(true)
-    await call('kanbini_delete_attachment', { id: added.id })
+    await call('kanbini_delete', { what: 'attachment', id: added.id })
     expect(existsSync(onDisk(added.relPath))).toBe(false)
     const card = await call<{ attachments: unknown[] }>('kanbini_get_card', {
       id: cardIds[0]

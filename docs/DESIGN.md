@@ -127,6 +127,13 @@ core piece of design work.
 - `card.repeat` - JSON `{ unit, every }` (null = one-off). Completing a
   repeating card adds the next one; the undo recorder records that as a
   second entry in the same group, so one Ctrl+Z undoes both.
+- `card.copy_buttons` - JSON list of one-click copy buttons (`{ id, label,
+  kind: 'text', text }` or `{ id, label, kind: 'files', attachmentIds }`),
+  null = none. An AI sets them up; a files button only names the card's
+  own attachments, and reads hide ids whose attachment is gone (so an undo
+  of the delete brings the file back to the button). Main copies (the
+  renderer sends the button id, never a path); files go on the Windows
+  clipboard through a short PowerShell / .NET script.
 - `card_dependency (card_id, blocker_id)` - "waiting on" links: the card
   is blocked while the blocker is neither completed nor archived. Links
   may cross boards; self-links and cycles are rejected in the service
@@ -140,29 +147,38 @@ The full schema lives in `/packages/db`.
 
 All tools are `kanbini_`-prefixed, zod-validated, and routed through
 main's `mutate` method on the control channel (the same discriminated
-union as the renderer IPC), so adding one is a one-liner:
+union as the renderer IPC). Writes are grouped into one tool per thing
+with an `action` argument (board card #13: 42 single-purpose tools became
+15), and each action is an entry in `apps/mcp/src/ops.ts`, so adding one
+is a single entry there. Nothing in the `manage` tools deletes: every
+delete is `kanbini_delete`, so a client can allow the manage tools and
+still ask before deletes:
 
-- **Read:** `kanbini_list_boards`, `kanbini_get_board`,
-  `kanbini_get_card`, `kanbini_search_cards`, `kanbini_get_agenda`,
-  `kanbini_list_archived`.
-- **Cards:** `kanbini_create_card` (optional starting `priority`),
-  `kanbini_update_card` (incl. `collapsed`), `kanbini_move_card`,
-  `kanbini_delete_card`, `kanbini_archive_card`,
-  `kanbini_set_card_labels`, `kanbini_add_blocker`,
-  `kanbini_remove_blocker`, `kanbini_post_comment` (forces
-  `author='ai'`), `kanbini_create_checklist`,
-  `kanbini_add_checklist_item`, `kanbini_toggle_checklist_item`.
-- **Lists and boards:** `kanbini_create_list`, `kanbini_update_list`
-  (name, colour, card limit, sort mode, on-enter rule, `cardDensity`,
-  `visibleCardLimit`), `kanbini_move_list`, `kanbini_archive_list`,
-  `kanbini_create_board`, `kanbini_update_board`,
-  `kanbini_archive_board`.
-- **Labels:** `kanbini_create_label`, `kanbini_update_label`,
-  `kanbini_delete_label` (colours by palette name or raw CSS).
-- **Attachments:** `kanbini_add_attachment` (from an absolute path, or
-  inline utf8 / base64 content) and `kanbini_delete_attachment`. These
-  two use dedicated file-aware control-channel methods rather than
-  `mutate`, because they write and remove files as well as rows.
+- **Read:** `kanbini_list_boards`, `kanbini_get_board` (also one list,
+  filtered and paged, with `listId`), `kanbini_get_card`,
+  `kanbini_search_cards`, `kanbini_get_agenda`, `kanbini_list_archived`.
+- **Cards:** `kanbini_manage_card`: create (optional starting
+  `priority`, labels, checklists, copy buttons), update (incl.
+  `collapsed`), move, copy, archive, set_labels, add_blocker,
+  remove_blocker.
+- **Lists and boards:** `kanbini_manage_list` (create; update: name,
+  colour, card limit, sort mode, on-enter rule, `cardDensity`,
+  `visibleCardLimit`; move; archive) and `kanbini_manage_board`
+  (create, update, archive).
+- **Checklists and comments:** `kanbini_manage_checklist` (create with
+  items, rename, add_item, update_item, move_item) and
+  `kanbini_manage_comment` (post forces `author='ai'`, update).
+- **Labels:** `kanbini_manage_label` (create, update; colours by palette
+  name or raw CSS).
+- **Attachments:** `kanbini_add_attachment` (from an absolute path or
+  inline utf8 / base64 content). It and kanbini_delete's `attachment`
+  use dedicated file-aware control-channel methods rather than `mutate`,
+  because they write and remove files as well as rows, so they aren't
+  batch steps.
+- **Deletes:** `kanbini_delete` (`what`: card, list, board, label,
+  checklist, checklist_item, comment, attachment).
+- **`kanbini_batch`:** any number of manage-tool steps (`{ tool, action,
+  ...args }`) as one transaction and one undo step.
 
 Display settings (`collapsed`, `cardDensity`, `visibleCardLimit`) never
 hide anything from the AI: the board view always returns every card.

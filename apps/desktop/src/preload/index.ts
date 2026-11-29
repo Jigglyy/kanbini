@@ -7,6 +7,8 @@ import type {
   AgendaView,
   AppInfo,
   AttachmentOpenResult,
+  CopyButtonRequest,
+  CopyButtonResult,
   AttachmentView,
   BoardBackground,
   BoardExportRequest,
@@ -83,6 +85,11 @@ const api = {
   /** Open an attachment in the OS's default app for its type. */
   attachmentOpen: (id: string): Promise<AttachmentOpenResult> =>
     ipcRenderer.invoke(IPC.attachmentOpen, { id }),
+  /** Copy what one of a card's copy buttons holds to the clipboard. Main
+   *  looks the button up on the card itself; the browser bridge uses the
+   *  second argument (the button as the page shows it) instead. */
+  cardCopyButton: (req: CopyButtonRequest, _button?: unknown): Promise<CopyButtonResult> =>
+    ipcRenderer.invoke(IPC.cardCopyButton, { cardId: req.cardId, buttonId: req.buttonId }),
   /** M4-H / ADR-0023: opt-in link-preview fetch. Renderer must gate
    *  on settings.linkPreviews - main does the network egress and the
    *  fetched preview is stored as a normal local attachment so the

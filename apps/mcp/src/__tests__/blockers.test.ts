@@ -8,7 +8,7 @@ import { applyMutation, getBoardView } from '@kanbini/db'
 import type { CardView } from '@kanbini/shared'
 import { startFakeChannel, type FakeChannel } from './_fake-channel'
 
-// kanbini_add_blocker / kanbini_remove_blocker through the real bundle
+// kanbini_manage_card add_blocker / remove_blocker through the real bundle
 // and the fake control channel, plus the link data kanbini_get_card
 // returns.
 
@@ -58,7 +58,7 @@ afterAll(async () => {
 
 describe('blocker tools', () => {
   it('links two cards and kanbini_get_card shows both ends', async () => {
-    const res = await call('kanbini_add_blocker', { cardId: a, blockerId: b })
+    const res = await call('kanbini_manage_card', { action: 'add_blocker', id: a, blockerId: b })
     expect(res.isError).toBeFalsy()
     expect((await getCard(a)).blockedBy).toMatchObject([
       { cardId: b, title: 'Blocker', completed: false, archived: false }
@@ -67,20 +67,20 @@ describe('blocker tools', () => {
   })
 
   it('refuses a loop with a readable error', async () => {
-    const res = await call('kanbini_add_blocker', { cardId: b, blockerId: a })
+    const res = await call('kanbini_manage_card', { action: 'add_blocker', id: b, blockerId: a })
     expect(res.isError).toBe(true)
     expect(res.content[0]!.text).toMatch(/loop/)
   })
 
   it('refuses a self-link', async () => {
-    const res = await call('kanbini_add_blocker', { cardId: a, blockerId: a })
+    const res = await call('kanbini_manage_card', { action: 'add_blocker', id: a, blockerId: a })
     expect(res.isError).toBe(true)
     expect(res.content[0]!.text).toMatch(/itself/)
   })
 
   it('unlinks, and a second unlink is a harmless no-op', async () => {
-    expect((await call('kanbini_remove_blocker', { cardId: a, blockerId: b })).isError).toBeFalsy()
+    expect((await call('kanbini_manage_card', { action: 'remove_blocker', id: a, blockerId: b })).isError).toBeFalsy()
     expect((await getCard(a)).blockedBy).toEqual([])
-    expect((await call('kanbini_remove_blocker', { cardId: a, blockerId: b })).isError).toBeFalsy()
+    expect((await call('kanbini_manage_card', { action: 'remove_blocker', id: a, blockerId: b })).isError).toBeFalsy()
   })
 })

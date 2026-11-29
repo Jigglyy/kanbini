@@ -1,4 +1,4 @@
-import { ChevronsDownUp, ChevronsUpDown, ListChecks, MessageSquare, Paperclip } from 'lucide-react'
+import { ChevronsDownUp, ChevronsUpDown, ClipboardCopy, ListChecks, MessageSquare, Paperclip } from 'lucide-react'
 import type { CardView } from '@kanbini/shared'
 import { checklistProgress } from '../lib/card-density'
 import { cn } from '../lib/utils'
@@ -35,6 +35,7 @@ export function CompactBadges({ card }: { card: CardView }) {
   const progress = checklistProgress(card)
   const comments = card.comments.length
   const attachments = card.attachments.length
+  const copyButtons = card.copyButtons.length
   return (
     <>
       {progress && (
@@ -56,6 +57,17 @@ export function CompactBadges({ card }: { card: CardView }) {
           icon={<Paperclip className="size-3.5" />}
           text={String(attachments)}
           title={attachments === 1 ? '1 attachment' : `${attachments} attachments`}
+        />
+      )}
+      {copyButtons > 0 && (
+        <CountBadge
+          icon={<ClipboardCopy className="size-3.5" />}
+          text={String(copyButtons)}
+          title={
+            copyButtons === 1
+              ? '1 copy button (open the card to use it)'
+              : `${copyButtons} copy buttons (open the card to use them)`
+          }
         />
       )}
     </>

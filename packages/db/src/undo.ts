@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, or } from 'drizzle-orm'
-import { type Mutation, type MutationResult, newId } from '@kanbini/shared'
+import { type Mutation, type MutationResult, newId, parseCopyButtons } from '@kanbini/shared'
 import type { Db } from './client'
 import { applyMutation, listBoardId } from './crud'
 import {
@@ -219,6 +219,8 @@ export interface CardSnapshot {
   collapsed?: boolean | null
   /** Repeat rule (JSON). Optional for snapshots older than the column. */
   repeat?: unknown
+  /** Copy buttons (JSON). Optional for snapshots older than the column. */
+  copyButtons?: unknown
   createdAt: number
   updatedAt: number
   labelIds: string[]
@@ -536,6 +538,7 @@ export function snapshotCard(db: Db, id: string): CardSnapshot | null {
     listAddedAt: r.listAddedAt,
     collapsed: r.collapsed,
     repeat: r.repeat,
+    copyButtons: r.copyButtons,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     labelIds,
@@ -634,6 +637,7 @@ function restoreCard(db: Db, s: CardSnapshot): void {
       listAddedAt: s.listAddedAt,
       collapsed: s.collapsed ?? null,
       repeat: s.repeat ?? null,
+      copyButtons: s.copyButtons ?? null,
       createdAt: s.createdAt,
       updatedAt: s.updatedAt
     })
@@ -1029,6 +1033,7 @@ export function inverseBefore(db: Db, m: Mutation): Mutation | null {
       if ('priority' in m.patch) patch.priority = old.priority
       if ('archived' in m.patch) patch.archived = old.archived
       if ('repeat' in m.patch) patch.repeat = parseRepeat(old.repeat)
+      if ('copyButtons' in m.patch) patch.copyButtons = parseCopyButtons(old.copyButtons)
       // `collapsed` is a view setting - deliberately NOT captured, same
       // as board.swimlaneMode, so Ctrl+Z never un-collapses a card when
       // the user meant to undo an edit. A collapse-only patch has an

@@ -295,6 +295,20 @@ function describe(
       )
     case 'repeat-cleared':
       return 'stopped this repeating'
+    // Copy buttons (board card #11): the labels added and removed.
+    case 'copy-buttons': {
+      const added = Array.isArray(d.added) ? d.added.map(String) : []
+      const removed = Array.isArray(d.removed) ? d.removed.map(String) : []
+      if (added.length > 0 && removed.length > 0) return 'changed the copy buttons'
+      const names = added.length > 0 ? added : removed
+      return (
+        <>
+          {added.length > 0 ? 'added the copy ' : 'removed the copy '}
+          {names.length === 1 ? 'button ' : 'buttons '}
+          <strong className="text-foreground">{names.join(', ')}</strong>
+        </>
+      )
+    }
     case 'repeat-next':
       return typeof d.dueAt === 'number' ? (
         <>

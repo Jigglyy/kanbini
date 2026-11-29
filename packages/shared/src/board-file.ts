@@ -82,6 +82,8 @@ const zFileCard = z.object({
   listAddedAt: zTime,
   collapsed: z.boolean().nullable(),
   repeat: z.unknown().nullable(),
+  /** Copy buttons (JSON); absent in files from before them. */
+  copyButtons: z.unknown().nullable().optional(),
   createdAt: zTime,
   updatedAt: zTime
 })

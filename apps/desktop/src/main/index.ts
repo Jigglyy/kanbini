@@ -35,6 +35,7 @@ import {
   zAttachmentAddPathsRequest,
   zAttachmentAddRequest,
   zAttachmentOpenRequest,
+  zCopyButtonRequest,
   zAttachmentOpenResult,
   zAttachmentPasteRequest,
   zAttachmentView,
@@ -128,6 +129,7 @@ import {
   type ControlChannelHandle
 } from './control-channel'
 import { clipboardFilePaths } from './clipboard-files'
+import { copyCardButton } from './copy-button'
 import { sweepOrphanedFiles } from './gc'
 import { createLinkPreviewAttachment } from './link-preview'
 import { pushToObsidianVault } from './obsidian-push'
@@ -667,6 +669,12 @@ function registerIpc(
     const error = await shell.openPath(abs)
     return zAttachmentOpenResult.parse(error ? { ok: false, error } : { ok: true })
   })
+
+  // Copy buttons (board card #11): main looks the button up on the card,
+  // so the page can only copy what a card offers (copy-button.ts).
+  ipcMain.handle(IPC.cardCopyButton, async (_event, raw: unknown) =>
+    copyCardButton(db, userDataDir, zCopyButtonRequest.parse(raw))
+  )
 
   // ADR-0034 · set a board background from an image file. Opens the
   // native picker (image MIME filter), copies the chosen file into

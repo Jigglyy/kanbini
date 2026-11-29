@@ -57,10 +57,13 @@ describe('what a viewer may call', () => {
 
 describe('the MCP tools a viewer may use', () => {
   const server = readFileSync(join(repo, 'apps/mcp/src/index.ts'), 'utf8')
-  // Every write tool is an op in ops.ts, registered as kanbini_<name>, plus the batch tool.
+  // Every write is an op in ops.ts, grouped into kanbini_<tool> by its `tool`, plus the
+  // attachment tool (index.ts) and the batch tool.
+  const ops = readFileSync(join(repo, 'apps/mcp/src/ops.ts'), 'utf8')
   const writeTools = [
     'kanbini_batch',
-    ...[...readFileSync(join(repo, 'apps/mcp/src/ops.ts'), 'utf8').matchAll(/^\s*name: '(\w+)'/gm)].map((m) => `kanbini_${m[1]}`)
+    'kanbini_add_attachment',
+    ...new Set([...ops.matchAll(/^\s*tool: '(\w+)'/gm)].map((m) => `kanbini_${m[1]}`))
   ]
 
   it('are tools the MCP server registers', () => {
@@ -68,7 +71,7 @@ describe('the MCP tools a viewer may use', () => {
   })
 
   it('include no write tool', () => {
-    expect(writeTools.length).toBeGreaterThan(20)
+    expect(writeTools.length).toBeGreaterThanOrEqual(8)
     expect(writeTools.filter((t) => VIEWER_TOOLS.has(t))).toEqual([])
   })
 })

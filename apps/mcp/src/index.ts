@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
   APP_CODENAME,
@@ -24,8 +25,17 @@ import {
   loadHeadlessSnapshot,
   type HeadlessSnapshot
 } from './headless.js'
-import { CARD_REF_HINT, OPS, OPS_BY_NAME } from './ops.js'
-import { Resolver, findBoard, findLabel, findList, looksLikeId, type ResolverIO } from './refs.js'
+import { CARD_REF_HINT, OPS, TOOL_GROUPS, opFor, type OpSpec } from './ops.js'
+import {
+  Resolver,
+  cardRefKind,
+  findBoard,
+  findCardByTitle,
+  findLabel,
+  findList,
+  looksLikeId,
+  type ResolverIO
+} from './refs.js'
 import {
   filterCards,
   labelNameMap,
@@ -44,14 +54,13 @@ import {
 // Read tools: kanbini_list_boards, kanbini_get_board, kanbini_get_card,
 //   kanbini_search_cards, kanbini_get_agenda, kanbini_list_archived (all
 //   with the headless export fallback when the app is closed).
-// Write tools: create / update / move / delete / archive cards; create /
-//   update / move / archive lists (incl. WIP limit, sort mode, colour,
-//   on-enter rule); create / update / archive boards; create / rename /
-//   recolour / delete labels and set them on cards; add / remove
-//   "waiting on" links between cards; post AI-authored
-//   comments; manage checklists; add and delete attachments. Every
-//   successful write triggers main's broadcastChange, so an open
-//   renderer reflects AI edits live.
+// Write tools, one per thing with an `action` (board card #13):
+//   kanbini_manage_card / _list / _board / _checklist / _comment / _label
+//   (ops.ts), kanbini_delete for every delete (its own tool so a client
+//   can ask before deletes only), kanbini_add_attachment (moves a file,
+//   so not batchable), and kanbini_batch for many changes as one. Every successful write
+//   triggers main's broadcastChange, so an open renderer reflects AI
+//   edits live.
 
 // ─── userData discovery ──────────────────────────────────────────
 // Replicate Electron's `app.getPath('userData')` for the same
@@ -297,19 +306,33 @@ const server = new McpServer({
   version: SERVER_VERSION
 })
 
+// Annotations tell a client what a tool may do before it runs it. None of
+// these tools reaches past this computer: they talk to the Kanbini app
+// over loopback, or read its own export folder.
+const READ_ONLY: ToolAnnotations = { readOnlyHint: true, openWorldHint: false }
+const WRITES: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: false,
+  openWorldHint: false
+}
+const OFFLINE_HINT =
+  'Read-only. When the desktop app is closed it reads the last on-disk export instead, and ' +
+  'starts the reply with a [NOTE] line saying when that export was made.'
+
 server.registerTool(
   'kanbini_list_boards',
   {
-    title: 'List Kanbini boards',
+    title: 'List boards',
     description:
-      'Enumerate every board in the database with id, name, description, ' +
-      'archived flag, list/card counts, and updatedAt (epoch ms; blends ' +
-      "the board's own timestamp with the most recent activity-log entry " +
-      'for it, so the array sorts by real recency). Use this first to ' +
-      'discover boardIds before calling kanbini_get_board. Returns [] if ' +
-      'no boards exist. When the desktop app is closed, falls back to ' +
-      "the last on-disk export and prefixes the response with a notice.",
-    inputSchema: {}
+      'List every board: id, name, description, `archived`, how many lists and cards it has, ' +
+      'and `updatedAt` (epoch ms of the latest change to the board or anything on it, so the ' +
+      'boards the user is working in sort first). Call this first to find a board: every ' +
+      'other tool takes the id or exact name it returns as `boardId`. Archived boards are ' +
+      'included, flagged. Returns [] when there are no boards. ' +
+      OFFLINE_HINT,
+    inputSchema: {},
+    annotations: READ_ONLY
   },
   () =>
     asReadToolResult(() =>
@@ -317,83 +340,108 @@ server.registerTool(
     )
 )
 
+const LIST_FILTERS = ['status', 'label', 'priority', 'dueFrom', 'dueTo', 'hasDue', 'query'] as const
+
 server.registerTool(
   'kanbini_get_board',
   {
-    title: 'Get Kanbini board',
+    title: 'Read a board, or one list of it',
     description:
-      'Return one board: its labels, and every list with its cards. By default (`detail: ' +
-      '"summary"`) each card is one short line: `number` (the #N shown on the card, counted per ' +
-      'board), `title`, and only what applies: `completed`, `due` (YYYY-MM-DD), `priority`, ' +
-      '`labels` (names), `checklist` ("ticked/total"), `description: true` when it has one, ' +
-      '`comments` / `attachments` counts, `blocked` (waiting on an open card), `repeat`. A list ' +
-      'shows its first `cardsPerList` cards (default 50, in board order); a longer one says how ' +
-      'many it left out in `moreCards`, and kanbini_get_list_cards filters or pages through them. ' +
-      'Cards ' +
-      'are named by number: pass `#142` with this boardId to any tool that takes a card, and use ' +
-      'kanbini_get_card for its description, checklists, comments and history. For one list, ' +
-      'filtered (open / done, label, priority, due, text) or paged, use kanbini_get_list_cards. ' +
-      '`detail: "full"` returns every card with all of its content, which is very large on a big ' +
-      'board: avoid it. Archived cards are left out; archived lists show `closed: true` with no ' +
-      "cards (kanbini_list_archived lists both). A list's `visibleCardLimit` / `cardDensity` and " +
-      "a card's `collapsed` are display settings only: every card is still returned. `boardId` " +
-      'is the id or exact name; omitted, the first board. Returns null if it matches nothing. ' +
-      'When the desktop app is closed, falls back to the last on-disk export.',
+      'Read one board as short card summaries. Each card is one line: `number` (the #N shown ' +
+      'on the card, counted per board), `title`, and only what applies: `completed`, `due` ' +
+      '(YYYY-MM-DD), `priority`, `labels` (names), `checklist` ("ticked/total"), `description: ' +
+      'true`, `comments` / `attachments` counts, `blocked` (waiting on an open card), `repeat`.' +
+      '\n- Without `listId`: the board, its labels, and every list with its first ' +
+      '`cardsPerList` cards (default 50, in board order); a longer list says how many it left ' +
+      'out in `moreCards`. Archived cards are left out; archived lists show `closed: true` with ' +
+      'no cards (kanbini_list_archived has both).' +
+      '\n- With `listId` (id or exact name): only that list, filtered and paged. Returns ' +
+      '{ boardId, list: { id, name, cardCount }, matched, offset, cards, more }; `more: true` ' +
+      'means another page follows: call again with offset + cards.length. Good for "what is ' +
+      'still open in To Do", "every Bug card", or walking a long list.' +
+      '\nCards are named by number: pass `#142` with this boardId to any tool that takes a card, ' +
+      'and use kanbini_get_card for one card in full. `detail: "full"` returns every card with ' +
+      'all of its content, which is very large on a big board: avoid it. Display settings (a ' +
+      "list's visibleCardLimit / cardDensity, a card's collapsed) never hide cards from this " +
+      'read. Returns null when the board does not exist. ' +
+      OFFLINE_HINT,
     inputSchema: {
-      boardId: z.string().optional(),
-      detail: z.enum(['summary', 'full']).optional(),
-      cardsPerList: z.number().int().positive().max(1000).optional()
-    }
-  },
-  ({ boardId, detail, cardsPerList }) =>
-    asReadToolResult(async () => {
-      const id = boardId === undefined ? undefined : await readBoardId(boardId)
-      const read = await readWithFallback(
-        'board.getView',
-        id !== undefined ? { boardId: id } : {},
-        (snap) => headlessBoardView(snap, id)
-      )
-      const view = read.data as BoardView | null
-      return detail === 'full' || !view
-        ? read
-        : { ...read, data: summarizeBoard(view, cardsPerList) }
-    })
-)
-
-server.registerTool(
-  'kanbini_get_list_cards',
-  {
-    title: "Get a list's cards",
-    description:
-      "One list's cards, optionally filtered and paged. `listId` is the list's id or exact name, " +
-      'on `boardId` (id or name). Filters, all optional and combined: `status` "open" | ' +
-      '"completed" | "all" (default); `label` (name or id) the card carries; `priority` ' +
-      '(low/medium/high/urgent, or "none"); `dueFrom` / `dueTo` (YYYY-MM-DD, inclusive; a card ' +
-      'without a due date never matches them); `hasDue` true/false; `query` (text in the title ' +
-      'or description, any case). Returns { boardId, list: { id, name, cardCount }, matched ' +
-      '(cards matching the filters), offset, cards, more (true when another page follows: ' +
-      'call again with offset + cards.length) }. Cards come in the order the list shows them, as ' +
-      'the same one-line summaries kanbini_get_board gives; `detail: "full"` returns them with ' +
-      'all of their content (descriptions, checklists, comments, history). `limit` defaults to ' +
-      '50, max 200. Good for "what is still open in To Do", "every Bug card", or walking a long ' +
-      'list page by page. When the desktop app is closed, falls back to the last on-disk export.',
-    inputSchema: {
-      boardId: z.string(),
-      listId: z.string(),
-      status: z.enum(['open', 'completed', 'all']).optional(),
-      label: z.string().optional(),
-      priority: z.enum(['low', 'medium', 'high', 'urgent', 'none']).optional(),
-      dueFrom: z.string().optional(),
-      dueTo: z.string().optional(),
-      hasDue: z.boolean().optional(),
-      query: z.string().optional(),
-      limit: z.number().int().positive().max(200).optional(),
-      offset: z.number().int().min(0).optional(),
-      detail: z.enum(['summary', 'full']).optional()
-    }
+      boardId: z
+        .string()
+        .optional()
+        .describe('Board id or exact name. Omitted: the first board. Required with listId.'),
+      listId: z
+        .string()
+        .optional()
+        .describe('Read only this list (id or exact name), with the filters below'),
+      cardsPerList: z
+        .number()
+        .int()
+        .positive()
+        .max(1000)
+        .optional()
+        .describe('Cards shown per list, default 50 (whole board only)'),
+      status: z
+        .enum(['open', 'completed', 'all'])
+        .optional()
+        .describe('With listId: open cards, completed ones, or all (default)'),
+      label: z.string().optional().describe('With listId: only cards with this label (name or id)'),
+      priority: z
+        .enum(['low', 'medium', 'high', 'urgent', 'none'])
+        .optional()
+        .describe('With listId: only this priority ("none" = no priority set)'),
+      dueFrom: z
+        .string()
+        .optional()
+        .describe('With listId: due on or after this day, YYYY-MM-DD (undated cards never match)'),
+      dueTo: z
+        .string()
+        .optional()
+        .describe('With listId: due on or before this day, YYYY-MM-DD (undated cards never match)'),
+      hasDue: z.boolean().optional().describe('With listId: only cards with (true) or without (false) a due date'),
+      query: z
+        .string()
+        .optional()
+        .describe('With listId: text in the title or description, any case'),
+      limit: z
+        .number()
+        .int()
+        .positive()
+        .max(200)
+        .optional()
+        .describe('With listId: cards per page, default 50, max 200'),
+      offset: z.number().int().min(0).max(100000).optional().describe('With listId: matching cards to skip (paging)'),
+      detail: z
+        .enum(['summary', 'full'])
+        .optional()
+        .describe('"summary" (default) one line per card, or "full" with all content')
+    },
+    annotations: READ_ONLY
   },
   (args) =>
     asReadToolResult(async () => {
+      if (args.listId === undefined) {
+        const given = LIST_FILTERS.filter((k) => args[k] !== undefined)
+        if (given.length > 0 || args.limit !== undefined || args.offset !== undefined) {
+          throw new Error(
+            `${[...given, ...(args.limit !== undefined ? ['limit'] : []), ...(args.offset !== undefined ? ['offset'] : [])].join(', ')} ` +
+              'filter one list: pass `listId` (and `boardId`) too.'
+          )
+        }
+        const id = args.boardId === undefined ? undefined : await readBoardId(args.boardId)
+        const read = await readWithFallback(
+          'board.getView',
+          id !== undefined ? { boardId: id } : {},
+          (snap) => headlessBoardView(snap, id)
+        )
+        const view = read.data as BoardView | null
+        return args.detail === 'full' || !view
+          ? read
+          : { ...read, data: summarizeBoard(view, args.cardsPerList) }
+      }
+      if (args.boardId === undefined) {
+        throw new Error('`listId` needs the `boardId` (id or name) of the board the list is on.')
+      }
       const boardId = await readBoardId(args.boardId)
       const read = await readWithFallback('board.getView', { boardId }, (snap) =>
         headlessBoardView(snap, boardId)
@@ -429,58 +477,120 @@ server.registerTool(
     })
 )
 
+/** Activity entries kanbini_get_card returns unless asked for history. */
+const RECENT_ACTIVITY = 5
+
+/** A card as the AI reads it: what it needs, without the app's internal
+ *  fields (positions, storage paths, ids that point back at the card) and
+ *  with only the latest activity unless `history` is asked for. */
+function slimCard(card: CardView, history: boolean) {
+  const { position: _position, activities, attachments, checklists, ...rest } = card
+  const shown = history ? activities : activities.slice(0, RECENT_ACTIVITY)
+  return {
+    ...rest,
+    checklists: checklists.map(({ position: _p, items, ...cl }) => ({
+      ...cl,
+      items: items.map(({ position: _q, ...item }) => item)
+    })),
+    attachments: attachments.map(
+      ({ relPath: _r, createdAt: _c, sourceUrl, sourceTitle, ...a }) => ({
+        ...a,
+        ...(sourceUrl ? { sourceUrl } : {}),
+        ...(sourceTitle ? { sourceTitle } : {})
+      })
+    ),
+    activities: shown.map(({ id: _i, cardId: _c, ...a }) => a),
+    ...(shown.length < activities.length ? { olderActivity: activities.length - shown.length } : {})
+  }
+}
+
 server.registerTool(
   'kanbini_get_card',
   {
-    title: 'Get Kanbini card',
+    title: 'Read one card in full',
     description:
-      'Return one Kanbini card by id OR by its number - `#142` or `142`, the short #N the app ' +
-      'shows on the card, which is how the user refers to cards. Numbers are counted per board, ' +
-      'so a number needs its `boardId` (the id or name of the board the user means; without one ' +
-      'this errors and lists the boards that have that number). Numbers handed out before they ' +
-      'were per board are gone: look a card up again rather than trusting an old number. ' +
-      '`boardId` is ignored for an id. Includes its `id`, `number` and `boardId` (keep the number ' +
-      'and board together), title, description, priority (low/medium/high/urgent or null), ' +
-      'checklists (with item ids), comments, attachments, recent activity feed, and its "waiting ' +
-      'on" links: `blockedBy` (cards it waits on) and `blocking` (cards waiting on it), each with ' +
-      'title, completed, archived, board, and list. A card is blocked while any `blockedBy` card ' +
-      'is neither completed nor archived. Works for archived cards too (see ' +
-      'kanbini_list_archived). Returns null if the id, or the number on that board, does not ' +
-      'exist. When the desktop app is closed, falls back to the last on-disk export.',
-    inputSchema: { id: z.string(), boardId: z.string().optional() }
+      'Read one card with everything on it: title, description (Markdown), due, priority, ' +
+      'completed, labels, repeat, checklists (with their ids and item ids), comments (with ids; ' +
+      'author "ai" for yours, null for the user\'s), attachments (with ids), `copyButtons` ' +
+      '({ id, label, kind: "text", text } or { id, label, kind: "files", attachmentIds }), its ' +
+      `last ${RECENT_ACTIVITY} activity entries (\`olderActivity\` counts the rest; \`history: true\` ` +
+      'returns them), and its "waiting on" links: `blockedBy` (cards it waits on) and ' +
+      '`blocking` (cards waiting on it), each with title, completed, archived, board and list. A ' +
+      'card is blocked while a `blockedBy` card is neither completed nor archived. Use ' +
+      'kanbini_get_board for many cards at a glance, this for the detail of one. You rarely need ' +
+      'it just for ids: the manage tools take a card by #number or title, and a checklist item ' +
+      'by its text. Works for archived cards too (by id or number). Returns null when nothing ' +
+      'matches. ' +
+      OFFLINE_HINT,
+    inputSchema: {
+      id: z
+        .string()
+        .describe(
+          'The card: its id, its number (`#142` or `142`, the #N the app shows, which is how the ' +
+            'user names cards) or its exact title, a number or title with boardId'
+        ),
+      boardId: z
+        .string()
+        .optional()
+        .describe(
+          'Board id or name; needed with a number or title, since numbers count per board ' +
+            '(without it the error lists the boards that have that number). Ignored for an id.'
+        ),
+      history: z
+        .boolean()
+        .optional()
+        .describe(`true: every recent activity entry (up to 30), not just the last ${RECENT_ACTIVITY}`)
+    },
+    annotations: READ_ONLY
   },
-  ({ id, boardId }) =>
+  ({ id, boardId, history }) =>
     asReadToolResult(async () => {
       const board = boardId === undefined ? undefined : await readBoardId(boardId)
-      return readWithFallback(
+      let ref = id
+      if (cardRefKind(id) === 'title') {
+        if (board === undefined) {
+          throw new Error(
+            `"${id}" is not a card id or #number, so it is read as a card title, which is ` +
+              "looked up on a board: pass `boardId` (the board's id or name)."
+          )
+        }
+        const read = await readWithFallback('board.getView', { boardId: board }, (snap) =>
+          headlessBoardView(snap, board)
+        )
+        const view = read.data as BoardView | null
+        if (!view) throw new Error(`There is no board ${boardId}.`)
+        ref = findCardByTitle(view, id).id
+      }
+      const read = await readWithFallback(
         'card.get',
-        board !== undefined ? { id, boardId: board } : { id },
-        (snap) => headlessCardView(snap, id, board)
+        board !== undefined ? { id: ref, boardId: board } : { id: ref },
+        (snap) => headlessCardView(snap, ref, board)
       )
+      const card = read.data as CardView | null
+      return card ? { ...read, data: slimCard(card, history === true) } : read
     })
 )
 
 server.registerTool(
   'kanbini_search_cards',
   {
-    title: 'Search cards across all boards',
+    title: 'Search cards on every board',
     description:
-      'Global card search by case-insensitive substring on title, ' +
-      'description, and label name; a query like `#142` or `142` also ' +
-      "finds each board's card with that number (numbers are per " +
-      'board; check boardName). Returns up to `limit` (default ' +
-      '50, max 100) hits, each carrying cardId + number + title + boardId ' +
-      '+ boardName + listName + matchedLabels + matchKind ("number" | ' +
-      '"title" | "label" | "description") + updatedAt. Sort puts the ' +
-      'numbered cards first, then title matches, then label, then ' +
-      'description; ties break by recency. Archived cards ' +
-      'and closed lists are excluded. Use cardId with kanbini_get_card ' +
-      'to fetch full detail for any hit. When the desktop app is ' +
-      "closed, falls back to the last on-disk export.",
+      'Find cards on every board by text: a case-insensitive substring of the title, the ' +
+      'description or a label name; `#142` or `142` also finds the card with that number on ' +
+      'each board (check boardName). Returns up to `limit` hits, each with cardId, number, ' +
+      'title, boardId, boardName, listName, matchedLabels, matchKind ("number" | "title" | ' +
+      '"label" | "description") and updatedAt: number matches first, then title, label and ' +
+      'description matches, newest first within each. Archived cards, archived lists and ' +
+      'archived boards are left out. Use it when you do not know where a card is; inside one ' +
+      'known list, kanbini_get_board with `listId` and `query` filters instead. Then ' +
+      "kanbini_get_card for a hit's detail. " +
+      OFFLINE_HINT,
     inputSchema: {
-      query: z.string().min(1),
-      limit: z.number().int().positive().max(100).optional()
-    }
+      query: z.string().min(1).describe('Text to look for, or a card number like #142'),
+      limit: z.number().int().positive().max(100).optional().describe('Most hits to return, default 50, max 100')
+    },
+    annotations: READ_ONLY
   },
   ({ query, limit }) =>
     asReadToolResult(() =>
@@ -495,29 +605,38 @@ server.registerTool(
 server.registerTool(
   'kanbini_get_agenda',
   {
-    title: "Get the user's agenda across all boards",
+    title: "Read the user's agenda across all boards",
     description:
-      "What's on the user's plate, across every board in one call. Returns " +
-      'four sections: `overdue` (open cards due before today), `today` ' +
-      '(open cards due today), `upcoming` (open cards due in the next ' +
-      '`upcomingDays`, default 7), and `completed` (cards marked complete ' +
-      'today or in the previous `completedDays`, default 7, newest first). ' +
-      'Due sections are ordered soonest first, then by priority. Each item ' +
-      'carries cardId, title, boardId, boardName, listName, dueAt (epoch ms, ' +
-      'local midnight of the due day), priority, completedAt, and `blocked` ' +
-      '(still waiting on an open card, so it cannot really start yet). `totals` ' +
-      'counts every card per section even when `limit` (default 50 per ' +
-      'section, max 100) trims the arrays. "Today" is the local calendar ' +
-      "day on the user's machine; `dayStart` is its midnight. Archived " +
-      'cards, archived lists, and archived boards are left out. Use this ' +
-      'for "what should I work on", "what is overdue", or "what did I get ' +
-      'done this week" instead of walking every board. When the desktop ' +
-      'app is closed, falls back to the last on-disk export.',
+      "What's on the user's plate, across every board in one call, in four sections: " +
+      '`overdue` (open cards due before today), `today` (open cards due today), `upcoming` (open ' +
+      'cards due in the next `upcomingDays`) and `completed` (cards completed today or in the ' +
+      'previous `completedDays`, newest first). Due sections run soonest first, then by ' +
+      'priority. Each item carries cardId, title, boardId, boardName, listName, dueAt (epoch ms, ' +
+      'local midnight of the due day), priority, completedAt and `blocked` (still waiting on an ' +
+      'open card, so it cannot really start yet). `totals` counts every card per section even ' +
+      'when `limit` trims the arrays. "Today" is the local calendar day on the user\'s machine; ' +
+      '`dayStart` is its midnight. Archived cards, lists and boards are left out. Use this for ' +
+      '"what should I work on", "what is overdue" or "what did I get done this week" instead ' +
+      'of walking every board. ' +
+      OFFLINE_HINT,
     inputSchema: {
-      upcomingDays: z.number().int().min(1).max(AGENDA_MAX_DAYS).optional(),
-      completedDays: z.number().int().min(1).max(AGENDA_MAX_DAYS).optional(),
-      limit: z.number().int().positive().max(100).optional()
-    }
+      upcomingDays: z
+        .number()
+        .int()
+        .min(1)
+        .max(AGENDA_MAX_DAYS)
+        .optional()
+        .describe('Days ahead counted as upcoming, default 7'),
+      completedDays: z
+        .number()
+        .int()
+        .min(1)
+        .max(AGENDA_MAX_DAYS)
+        .optional()
+        .describe('Days back counted as recently completed, default 7'),
+      limit: z.number().int().positive().max(100).optional().describe('Most items per section, default 50, max 100')
+    },
+    annotations: READ_ONLY
   },
   ({ upcomingDays, completedDays, limit }) => {
     const params = {
@@ -533,14 +652,39 @@ server.registerTool(
   }
 )
 
+server.registerTool(
+  'kanbini_list_archived',
+  {
+    title: "List a board's archived cards and lists",
+    description:
+      'List what one board has archived, which the other reads leave out: `lists` (each with ' +
+      'how many cards are inside) and `cards` (most recently changed first, each with its list ' +
+      'name). A card with `listClosed: true` sits in an archived list, so restoring the card ' +
+      'alone will not show it: restore the list too. Restore with kanbini_manage_card or ' +
+      'kanbini_manage_list, action "archive" with `archived: false`. Returns null when the ' +
+      'board does not exist. ' +
+      OFFLINE_HINT,
+    inputSchema: { boardId: z.string().describe('Board id or exact name') },
+    annotations: READ_ONLY
+  },
+  ({ boardId }) =>
+    asReadToolResult(async () => {
+      const id = await readBoardId(boardId)
+      return readWithFallback('board.archived', { boardId: id }, (snap) =>
+        headlessArchivedItems(snap, id)
+      )
+    })
+)
+
 // ─── write tools ─────────────────────────────────────────────────
-// Every write tool is an entry in OPS (ops.ts): its arguments, and how
-// they become the app's mutations. One mutation goes through the control
-// channel's `mutate`; several (a card made with its labels and checklist,
-// or a kanbini_batch) go through `mutate.batch`: one transaction, so
-// nothing lands unless everything does, and one undo step. Main validates
-// with the same zod schemas the renderer uses and broadcasts `changed`, so
-// an open window shows the edit live.
+// Every write is an op in ops.ts (its arguments, and how they become the
+// app's mutations), grouped into one kanbini_manage_<thing> tool per thing
+// with an `action`. One mutation goes through the control channel's
+// `mutate`; several (a card made with its labels and checklist, or a
+// kanbini_batch) go through `mutate.batch`: one transaction, so nothing
+// lands unless everything does, and one undo step. Main validates with the
+// same zod schemas the renderer uses and broadcasts `changed`, so an open
+// window shows the edit live.
 
 const resolverIO: ResolverIO = {
   listBoards: () => rpc('boards.list', {}) as Promise<BoardsListView>,
@@ -573,12 +717,55 @@ async function applyMutations(mutations: Mutation[]): Promise<MutationResult[]> 
   return (await rpc('mutate.batch', mutations)) as MutationResult[]
 }
 
-for (const spec of OPS) {
+const actionsOf = (tool: string) => OPS.filter((o) => o.tool === tool).map((o) => o.action)
+const groupOf = (tool: string) => TOOL_GROUPS.find((g) => g.tool === tool)
+
+/** The op a grouped tool's `action` / `what` (or a batch step) names, with
+ *  its arguments checked strictly against that op's own shape: the tool's
+ *  schema merges every op's arguments, so this is where an argument the op
+ *  doesn't take, or a missing one, is caught. */
+function resolveOp(
+  tool: string,
+  action: unknown,
+  args: Record<string, unknown>,
+  where: string
+): { spec: OpSpec; args: Record<string, unknown> } {
+  const spec = typeof action === 'string' ? opFor(tool, action) : undefined
+  if (!spec) {
+    const key = groupOf(tool)?.key ?? 'action'
+    throw new Error(
+      `${where}: \`${key}\` must be one of ${actionsOf(tool).join(', ')}` +
+        (action !== undefined ? ` (got "${String(action)}").` : '.')
+    )
+  }
+  const parsed = z.object(spec.shape).strict().safeParse(args)
+  if (!parsed.success) {
+    throw new Error(
+      `${where}: ${z.prettifyError(parsed.error)}\n` +
+        `${spec.action} takes: ${Object.keys(spec.shape).join(', ')}.`
+    )
+  }
+  return { spec, args: parsed.data }
+}
+
+for (const group of TOOL_GROUPS) {
   server.registerTool(
-    `kanbini_${spec.name}`,
-    { title: spec.title, description: spec.description, inputSchema: spec.shape },
-    (args: Record<string, unknown>) =>
+    `kanbini_${group.tool}`,
+    {
+      title: group.title,
+      description: group.description,
+      inputSchema: group.inputSchema,
+      // Deletes live in kanbini_delete alone, so a client can let the
+      // manage tools run freely and still ask before anything is deleted.
+      annotations: group.destructive
+        ? { ...WRITES, destructiveHint: true, idempotentHint: true }
+        : { ...WRITES, destructiveHint: false }
+    },
+    (input: Record<string, unknown>) =>
       asToolResult(async () => {
+        const { [group.key]: action, ...rest } = input
+        if (group.tool === 'delete' && action === 'attachment') return deleteAttachment(rest)
+        const { spec, args } = resolveOp(group.tool, action, rest, `${group.tool} ${String(action)}`)
         const built = await unlessOffline(() => spec.build(args, new Resolver(resolverIO)))
         const results = await applyMutations(built.mutations)
         return results[built.primary]
@@ -586,70 +773,107 @@ for (const spec of OPS) {
   )
 }
 
+/** kanbini_delete's `attachment`: the file goes too, so it has its own
+ *  channel method (and can't be a batch step). */
+function deleteAttachment(args: Record<string, unknown>): Promise<unknown> {
+  const extra = Object.keys(args).filter((k) => k !== 'id' && args[k] !== undefined)
+  if (extra.length > 0) {
+    throw new Error(`An attachment is deleted by its \`id\` alone, not ${extra.join(', ')}.`)
+  }
+  return rpc('attachment.delete', { id: args['id'] })
+}
+
 const BATCH_MAX_STEPS = 200
+const BATCH_TOOLS = TOOL_GROUPS.map((g) => g.tool)
 
 server.registerTool(
   'kanbini_batch',
   {
     title: 'Make many changes at once',
     description:
-      'Apply many changes in ONE call, as one change: all of them land or none do, and one ' +
-      'Ctrl+Z in the app takes them all back. Use it whenever you would otherwise call write ' +
-      'tools several times (filling a board, tidying a list, moving or relabelling many cards). ' +
-      '`steps` (up to 200) run in order; each is `{ op, ...arguments }` where `op` is a write ' +
-      'tool name without `kanbini_` (create_card, update_card, move_card, set_card_labels, ' +
-      'archive_card, create_list, create_label, post_comment, create_checklist, ...) and the ' +
-      'arguments are exactly that tool\'s. `boardId` (id or name) is the default board for every ' +
-      'step, so steps can name cards by number (`#142`) and lists / labels by name without ' +
-      'repeating it; a step may still pass its own. A step that creates something can take `ref: ' +
-      '"name"`, and later steps use `"$name"` wherever an id goes, e.g. [{ op: "create_list", ' +
-      'name: "Sprint 4", ref: "s4" }, { op: "create_card", listId: "$s4", title: "Plan" }]. ' +
-      'Lists and labels a step creates can also be named by their name later on. Attachments ' +
-      'are not available here. Returns { changes, steps: [{ step, op, id, ref? }] } with the ' +
-      'id of what each step changed or made. A failing step is reported by number and nothing ' +
-      'is changed.',
+      'Make many changes in ONE call that land together: all of them or none, and one Ctrl+Z ' +
+      'in the app takes them all back. Use it whenever you would otherwise call the manage ' +
+      'tools several times: filling a board, tidying a list, moving or relabelling many cards. ' +
+      '`steps` (up to 200) run in order; each is `{ tool, action, ...arguments }`, where ' +
+      `\`tool\` is one of ${BATCH_TOOLS.join(', ')} (without \`kanbini_\`) and the arguments ` +
+      'are exactly the ones that tool takes for that action (a delete step is `{ tool: "delete", ' +
+      'what, id }`). `boardId` (id or name) is every ' +
+      "step's default board, so steps can name cards by number (`#142`) and lists / labels by " +
+      'name without repeating it; a step may still pass its own. A step that creates something ' +
+      'can take `ref: "name"`, and later steps pass `"$name"` wherever an id goes, e.g. ' +
+      '[{ tool: "manage_list", action: "create", name: "Sprint 4", ref: "s4" }, { tool: ' +
+      '"manage_card", action: "create", listId: "$s4", title: "Plan" }]. Lists and labels made ' +
+      'earlier in the batch can also be named by their name. Attachments are not available ' +
+      'here. Returns { changes, steps: [{ step, tool, action, id, ref? }] } with the id of what ' +
+      'each step changed or made. A wrong or refused step is reported by number and nothing is ' +
+      'changed. Every change can be undone by the user in the app.',
     inputSchema: {
-      boardId: z.string().optional(),
+      boardId: z.string().optional().describe("Default board (id or name) for every step"),
       steps: z
         .array(
           z
             .object({
-              op: z.enum(OPS.map((o) => o.name) as [string, ...string[]]),
-              ref: z.string().optional()
+              tool: z.string().describe(`One of ${BATCH_TOOLS.join(', ')}`),
+              action: z
+                .string()
+                .optional()
+                .describe("That tool's action, e.g. create (a delete step passes `what` instead)"),
+              ref: z
+                .string()
+                .optional()
+                .describe('On a step that creates something: a name later steps use as "$name"')
             })
             .passthrough()
         )
         .min(1)
         .max(BATCH_MAX_STEPS)
-    }
+        .describe('The changes, in order: { tool, action, ...that action\'s arguments }')
+    },
+    annotations: WRITES
   },
   ({ boardId, steps }) =>
     asToolResult(async () => {
       const r = new Resolver(resolverIO, boardId)
       const mutations: Mutation[] = []
       const spans: { start: number; primary: number }[] = []
+      // Each step's tool and the action it picks (`what` for delete).
+      const picked = steps.map((s) => {
+        const tool = s.tool.replace(/^kanbini_/, '')
+        const key = groupOf(tool)?.key ?? 'action'
+        return { tool, key, action: (s as Record<string, unknown>)[key] }
+      })
+      const labels = picked.map((p) => `${p.tool} ${String(p.action)}`)
       await unlessOffline(async () => {
         for (const [i, step] of steps.entries()) {
-          const spec = OPS_BY_NAME.get(step.op)!
-          const where = `Step ${i + 1} (${step.op})`
-          const { op: _op, ref, ...args } = step as Record<string, unknown> & { ref?: string }
-          if (ref !== undefined && !spec.creates) {
+          const where = `Step ${i + 1} (${labels[i]})`
+          const { tool, key, action } = picked[i]!
+          const { tool: _tool, [key]: _action, ref, ...args } = step as Record<string, unknown> & {
+            ref?: string
+          }
+          if (!BATCH_TOOLS.includes(tool)) {
             throw new Error(
-              `${where}: \`ref\` names something a step creates, and ${step.op} creates nothing.`
+              `${where}: \`tool\` must be one of ${BATCH_TOOLS.join(', ')}` +
+                (tool === 'add_attachment' ? ' (attachments move files, so they cannot be batched).' : '.')
             )
           }
-          // The batch's board is every step's default, including ops
-          // where `boardId` is required (create_list, create_label).
-          if (boardId !== undefined && 'boardId' in spec.shape && args['boardId'] === undefined) {
+          if (tool === 'delete' && action === 'attachment') {
+            throw new Error(`${where}: an attachment's file goes too, so delete it with kanbini_delete on its own.`)
+          }
+          const known = opFor(tool, String(action))
+          // The batch's board is every step's default, including actions
+          // where `boardId` is required (manage_list / manage_label create).
+          if (known && boardId !== undefined && 'boardId' in known.shape && args['boardId'] === undefined) {
             args['boardId'] = boardId
           }
-          const parsed = z.object(spec.shape).strict().safeParse(args)
-          if (!parsed.success) {
-            throw new Error(`${where}: ${z.prettifyError(parsed.error)}`)
+          const { spec, args: parsed } = resolveOp(tool, action, args, where)
+          if (ref !== undefined && !spec.creates) {
+            throw new Error(
+              `${where}: \`ref\` names something a step creates, and ${labels[i]} creates nothing.`
+            )
           }
           let built
           try {
-            built = await spec.build(parsed.data, r, ref)
+            built = await spec.build(parsed, r, ref)
           } catch (e) {
             throw new Error(`${where}: ${e instanceof Error ? e.message : String(e)}`)
           }
@@ -667,13 +891,14 @@ server.registerTool(
       try {
         results = await applyMutations(mutations)
       } catch (e) {
-        throw new Error(batchFailure(e, spans, steps), { cause: e })
+        throw new Error(batchFailure(e, spans, labels), { cause: e })
       }
       return {
         changes: mutations.length,
         steps: steps.map((s, i) => ({
           step: i + 1,
-          op: s.op,
+          tool: picked[i]!.tool,
+          action: picked[i]!.action,
           id: results[spans[i]!.start + spans[i]!.primary]!.id,
           ...(s.ref !== undefined ? { ref: s.ref } : {})
         }))
@@ -683,81 +908,50 @@ server.registerTool(
 
 /** Name the step behind a batch the app refused ("Change 7 of 12 ..."
  *  from applyMutationsRecorded, or a single mutate's own error). */
-function batchFailure(
-  e: unknown,
-  spans: { start: number }[],
-  steps: { op: string }[]
-): string {
+function batchFailure(e: unknown, spans: { start: number }[], labels: string[]): string {
   const msg = e instanceof Error ? e.message : String(e)
   const m = /Change (\d+) of \d+ \([^)]*\) failed: ([\s\S]*)$/.exec(msg)
   const index = m ? Number(m[1]) - 1 : spans.length === 1 ? 0 : -1
   if (index < 0) return `The batch failed and nothing was changed: ${msg}`
   let step = 0
   while (step + 1 < spans.length && spans[step + 1]!.start <= index) step++
-  return `Step ${step + 1} (${steps[step]!.op}) failed, so nothing was changed: ${m ? m[2] : msg}`
+  return `Step ${step + 1} (${labels[step]}) failed, so nothing was changed: ${m ? m[2] : msg}`
 }
-
-server.registerTool(
-  'kanbini_list_archived',
-  {
-    title: 'List archived cards and lists',
-    description:
-      'Return what a board has archived: `lists` (archived lists, with ' +
-      'how many live cards are inside) and `cards` (archived cards, most ' +
-      'recently touched first, each with its list name). A card whose ' +
-      '`listClosed` is true sits in an archived list, so restoring the ' +
-      'card alone will not make it visible - restore the list too. Use ' +
-      'the ids with kanbini_archive_card / kanbini_archive_list ' +
-      '(archived: false) to bring things back. Returns null for an ' +
-      'unknown boardId. When the desktop app is closed, falls back to ' +
-      'the last on-disk export.',
-    inputSchema: { boardId: z.string() }
-  },
-  ({ boardId }) =>
-    asReadToolResult(() =>
-      readWithFallback('board.archived', { boardId }, (snap) =>
-        headlessArchivedItems(snap, boardId)
-      )
-    )
-)
 
 server.registerTool(
   'kanbini_add_attachment',
   {
     title: 'Attach a file to a card',
     description:
-      'Attach a file to a card, from ONE of two sources. (1) `path`: an ' +
-      'absolute path to a local file, which the app copies in (up to ' +
-      '100 MB) - use this for files that already exist on disk. (2) ' +
-      '`filename` + `content`: inline data you produce yourself, as ' +
-      '`encoding: "utf8"` text (the default - notes, CSV, code) or ' +
-      '`encoding: "base64"` for small binaries (up to 10 MB decoded). ' +
-      'The filename\'s extension sets the file type; unsafe characters ' +
-      'are replaced. Returns the stored attachment ({ id, filename, ' +
-      'mime, size, ... , boardId }). To show an image as the card\'s ' +
-      'cover, pass the returned id as `coverAttachmentId` to ' +
-      'kanbini_update_card. ' +
+      'Attach a file to card `cardId` from ONE source: `path`, an absolute path to a file on ' +
+      'this computer, which the app copies in (up to 100 MB); or `filename` + `content`, data ' +
+      'you produce yourself, as `encoding` "utf8" text (the default: notes, CSV, code) or ' +
+      '"base64" for a small binary (up to 10 MB decoded). The extension sets the file type; ' +
+      'unsafe characters in the name are replaced. Returns the stored attachment ({ id, ' +
+      "filename, mime, size, ..., boardId }); to show an image as the card's banner, pass its " +
+      'id as `coverAttachmentId` to kanbini_manage_card update, and to give the user a ' +
+      'one-click copy of it, add a copy button there. Not available in kanbini_batch (it moves ' +
+      'a file); remove one with kanbini_delete. ' +
       CARD_REF_HINT,
     inputSchema: {
-      cardId: z.string(),
+      cardId: z.string().describe('The card to attach to: id, or #number with boardId'),
       boardId: z
         .string()
         .optional()
-        .describe('The board id or name, when the card is given by number (#142)'),
-      path: z.string().min(1).optional(),
-      filename: z.string().min(1).max(255).optional(),
-      content: z.string().optional(),
-      encoding: z.enum(['utf8', 'base64']).optional()
-    }
+        .describe('Board id or name, when the card is given by number'),
+      path: z.string().min(1).optional().describe('Absolute path of a file on this computer'),
+      filename: z.string().min(1).max(255).optional().describe('Name for inline content, with extension'),
+      content: z.string().optional().describe('The file content, as utf8 text or base64'),
+      encoding: z.enum(['utf8', 'base64']).optional().describe('How content is encoded, default utf8')
+    },
+    annotations: { ...WRITES, destructiveHint: false }
   },
   ({ cardId: ref, boardId, path, filename, content, encoding }) =>
     asToolResult(async () => {
       const cardId = await new Resolver(resolverIO).card(ref, boardId)
       const inline = filename !== undefined || content !== undefined
       if (path !== undefined && inline) {
-        throw new Error(
-          'Pass either `path` OR `filename` + `content`, not both.'
-        )
+        throw new Error('Pass either `path` OR `filename` + `content`, not both.')
       }
       if (path !== undefined) {
         if (!isAbsolute(path)) {
@@ -782,21 +976,6 @@ server.registerTool(
         encoding: encoding ?? 'utf8'
       })
     })
-)
-
-server.registerTool(
-  'kanbini_delete_attachment',
-  {
-    title: 'Delete an attachment',
-    description:
-      'Delete an attachment from its card, including the stored file. ' +
-      'If it was the card\'s cover, the cover is cleared. The user can ' +
-      'undo this in the app (Ctrl+Z) but the undo restores only the ' +
-      'entry, NOT the file, so confirm intent first. Attachment ids come ' +
-      'from kanbini_get_card.',
-    inputSchema: { id: z.string() }
-  },
-  ({ id }) => asToolResult(() => rpc('attachment.delete', { id }))
 )
 
 // ─── prompts ─────────────────────────────────────────────────────
@@ -868,7 +1047,7 @@ server.registerPrompt(
                 'a board without asking.\n\n') +
             'Put the card in a list named like Done or Complete if the board ' +
             'has one, otherwise in the list the work belongs to. Make it with ' +
-            'one kanbini_create_card call: a short title, a Markdown ' +
+            'one kanbini_manage_card call (action "create"): a short title, a Markdown ' +
             'description covering what changed, why, and any follow-ups, and ' +
             'completed: true. If there are follow-ups, offer to add them as ' +
             'their own cards. Tell me which board and list you used.'

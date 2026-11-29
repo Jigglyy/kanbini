@@ -104,6 +104,7 @@ describe('zCardView / zListView / zBoardView', () => {
     comments: [],
     attachments: [],
     coverAttachmentId: null,
+    copyButtons: [],
     activities: [],
     blockedBy: [],
     blocking: [],

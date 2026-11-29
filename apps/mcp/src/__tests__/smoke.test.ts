@@ -232,7 +232,7 @@ describe('MCP read tools', () => {
   it('returns an MCP tool error (not a transport crash) for a missing card', async () => {
     const res = (await client.callTool({
       name: 'kanbini_get_card',
-      arguments: { id: 'does-not-exist' }
+      arguments: { id: '01900000-0000-7000-8000-000000000000' }
     })) as { content?: Array<{ text?: string }>; isError?: boolean }
     // The fake channel returns `null` for missing cards (real DB path
     // does too). MCP surfaces this as a tool result, not an error -

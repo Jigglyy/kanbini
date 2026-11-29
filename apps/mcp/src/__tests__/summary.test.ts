@@ -31,6 +31,7 @@ function card(over: Partial<CardView> = {}): CardView {
     comments: [],
     attachments: [],
     coverAttachmentId: null,
+    copyButtons: [],
     activities: [],
     blockedBy: [],
     blocking: [],

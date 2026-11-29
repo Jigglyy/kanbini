@@ -113,8 +113,8 @@ describe('MCP rpc retry - survives a stale keep-alive socket', () => {
     channel.failNextRequests(1)
     const created = unwrap<{ id: string }>(
       await client.callTool({
-        name: 'kanbini_create_card',
-        arguments: { listId: board.lists[0]!.id, title: 'survives a reset' }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'create', listId: board.lists[0]!.id, title: 'survives a reset' }
       }),
       'create_card after drop'
     )
@@ -142,8 +142,8 @@ describe('MCP rpc retry - survives a stale keep-alive socket', () => {
     // missing card id, which the channel answers with an application
     // error - and it must come back as that error, not "offline".
     const res = await client.callTool({
-      name: 'kanbini_post_comment',
-      arguments: { cardId: 'does-not-exist', body: 'hi' }
+      name: 'kanbini_manage_comment',
+      arguments: { action: 'post', cardId: 'does-not-exist', body: 'hi' }
     })
     expect(isError(res)).toBe(true)
     expect(errorText(res)).not.toMatch(/not running/i)

@@ -3,7 +3,7 @@ name: log
 description: Log the work done in this session as a completed card on a Kanbini board.
 argument-hint: "[board]"
 disable-model-invocation: true
-allowed-tools: mcp__plugin_kanbini_kanbini__kanbini_list_boards, mcp__plugin_kanbini_kanbini__kanbini_get_board, mcp__plugin_kanbini_kanbini__kanbini_create_card, mcp__plugin_kanbini_kanbini__kanbini_update_card, Bash(git log *), Bash(git diff *), Bash(git status *)
+allowed-tools: mcp__plugin_kanbini_kanbini__kanbini_list_boards, mcp__plugin_kanbini_kanbini__kanbini_get_board, mcp__plugin_kanbini_kanbini__kanbini_manage_card, Bash(git log *), Bash(git diff *), Bash(git status *)
 ---
 
 Record what we did in this session as a completed card in Kanbini.
@@ -25,8 +25,8 @@ nothing was done in this session, say so and stop.
 (Done, Complete, Shipped, and so on). If there isn't one, ask which list
 to use.
 
-**Write the card** with ONE `kanbini_create_card` call (board and list
-by name):
+**Write the card** with ONE `kanbini_manage_card` call, action `create`
+(board and list by name):
 
 - Title: what was achieved, in a few words ("Add agenda to home screen").
 - Description, in Markdown:

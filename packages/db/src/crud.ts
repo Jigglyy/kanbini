@@ -2,6 +2,8 @@ import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 import {
   CARD_VIEW_FIELDS,
   LIST_VIEW_FIELDS,
+  copyButtonChanges,
+  parseCopyButtons,
   type Mutation,
   type MutationResult,
   newId,
@@ -638,11 +640,39 @@ export function applyMutation(db: Db, m: Mutation): MutationResult {
           )
         }
       }
+      // Same guard for copy buttons: a files button may never copy
+      // another card's attachment. An id no attachment has any more is
+      // let through (the read side hides it): a deleted attachment's id
+      // stays in the stored list, and an undo puts that list back. An
+      // empty list is stored as null (none).
+      let copyButtonsBefore: ReturnType<typeof parseCopyButtons> | null = null
+      let cardPatch = m.patch
+      if (m.patch.copyButtons !== undefined) {
+        const ids = (m.patch.copyButtons ?? []).flatMap((b) =>
+          b.kind === 'files' ? b.attachmentIds : []
+        )
+        const foreign =
+          ids.length === 0
+            ? undefined
+            : db
+                .select({ id: attachment.id, cardId: attachment.cardId })
+                .from(attachment)
+                .where(inArray(attachment.id, ids))
+                .all()
+                .find((a) => a.cardId !== m.id)
+        if (foreign) {
+          throw new Error(`Copy buttons: attachment ${foreign.id} is not on card ${m.id}`)
+        }
+        copyButtonsBefore = parseCopyButtons(
+          db.select({ v: card.copyButtons }).from(card).where(eq(card.id, m.id)).get()?.v
+        )
+        if (m.patch.copyButtons?.length === 0) cardPatch = { ...m.patch, copyButtons: null }
+      }
       db.update(card)
         .set(
-          isViewOnlyPatch(m.patch, CARD_VIEW_FIELDS)
-            ? { ...m.patch }
-            : { ...m.patch, updatedAt: now() }
+          isViewOnlyPatch(cardPatch, CARD_VIEW_FIELDS)
+            ? { ...cardPatch }
+            : { ...cardPatch, updatedAt: now() }
         )
         .where(eq(card.id, m.id))
         .run()
@@ -705,6 +735,12 @@ export function applyMutation(db: Db, m: Mutation): MutationResult {
           type: m.patch.repeat === null ? 'repeat-cleared' : 'repeat-set',
           data: m.patch.repeat === null ? null : { repeat: m.patch.repeat }
         })
+      }
+      if (copyButtonsBefore) {
+        const change = copyButtonChanges(copyButtonsBefore, m.patch.copyButtons ?? [])
+        if (change.added.length > 0 || change.removed.length > 0) {
+          logActivity(db, { boardId, cardId: m.id, type: 'copy-buttons', data: change })
+        }
       }
       return { id: m.id, boardId }
     }

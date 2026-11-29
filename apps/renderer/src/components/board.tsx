@@ -120,6 +120,7 @@ import {
   type TransferMode
 } from './card-transfer'
 import { CardChecklistPreview } from './checklists'
+import { CardCopyButtons, CardCopyButtonsFace } from './copy-buttons'
 import { BlockedBadge } from './dependencies'
 import { RepeatBadge } from './repeat'
 import { CardNumberBadge } from './card-number'
@@ -523,6 +524,7 @@ function CardFace({
         {compact && <CompactBadges card={card} />}
         {showNumber && <CardNumberBadge number={card.number} />}
       </div>
+      {!compact && <CardCopyButtonsFace card={card} />}
       {showChecklist && !compact && (
         // Match SortableCard's hovered-state ml - its wrapper shifts the
         // checklist right (16 px) to clear the now-visible checkbox
@@ -3016,6 +3018,7 @@ const ListColumn = memo(function ListColumn({
                         comments: [],
                         attachments: [],
                         coverAttachmentId: null,
+                        copyButtons: [],
                         collapsed: null,
                         activities: [],
                         blockedBy: [],
@@ -3662,6 +3665,8 @@ const CardBody = memo(function CardBody({
         {compact && <CompactBadges card={card} />}
         {showNumber && <CardNumberBadge number={card.number} />}
       </div>
+      {/* One-click copy buttons the AI set up (board card #11). */}
+      {!compact && <CardCopyButtons card={card} />}
       {/* The hover-reveal slide is pure CSS (group-hover). */}
       {showChecklist && !compact && (
         <div

@@ -9,6 +9,42 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [Unreleased]
+
+### Added
+
+- **Copy buttons on cards.** An AI can now put one-click buttons on a
+  card that copy something for you: a caption, a prompt, a command, or
+  some of the card's files (say the three images for a post). Click one
+  on the card, in its list or in the card detail, and it's on your
+  clipboard, ready to paste into a chat, an upload box or a folder. On
+  Windows, files are copied as files (a single image also as a picture);
+  on macOS and Linux a button copies text or one picture. Remove a button
+  you don't need from the card detail.
+
+### Changed
+
+- **The AI tools are regrouped: 15 tools instead of 42.** Changes go
+  through one tool per thing with an `action`: `kanbini_manage_card`
+  (create, update, move, copy, archive, set_labels, add_blocker,
+  remove_blocker), `kanbini_manage_list`, `kanbini_manage_board`,
+  `kanbini_manage_checklist`, `kanbini_manage_comment` and
+  `kanbini_manage_label`, plus `kanbini_add_attachment`. Every delete is
+  `kanbini_delete`, so you can let your AI change things without asking
+  and still have it ask before it deletes anything.
+- **The AI uses fewer tokens.** It can name a card by its title and tick
+  a checklist item by its text, so most changes no longer need a search
+  or a card read first. Reading a card returns its last 5 activity
+  entries (more on request) and leaves out the app's internal fields,
+  and the tool definitions are about a quarter smaller. Due dates are
+  given as days (`due`); the old `dueAt` input is gone.
+  `kanbini_get_list_cards` is now `kanbini_get_board` with a `listId`.
+  An AI picks from a short list faster and with fewer mistakes, and
+  every argument now says what it is for. `kanbini_batch` steps name the
+  tool and action: `{ tool: "manage_card", action: "move", ... }`. If
+  you wrote your own prompts or scripts against the old tool names,
+  switch them to the new ones (see [`docs/MCP.md`](docs/MCP.md)).
+
 ## [0.19.1] - 2026-11-29
 
 ### Fixed

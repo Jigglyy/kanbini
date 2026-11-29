@@ -347,6 +347,7 @@ function LaneCell({
                           comments: [],
                           attachments: [],
                           coverAttachmentId: null,
+                          copyButtons: [],
                           collapsed: null,
                           activities: [],
                           blockedBy: [],

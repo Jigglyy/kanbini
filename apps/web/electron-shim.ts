@@ -89,7 +89,11 @@ export const clipboard = {
     const file = request.getStore()?.file
     const png = file ? readFileSync(file) : Buffer.alloc(0)
     return { isEmpty: () => png.length === 0, toPNG: () => png }
-  }
+  },
+  // Copy buttons: the browser copies text itself (bridge.ts), so the
+  // server's clipboard is never the user's.
+  writeText: () => {},
+  writeImage: () => {}
 }
 
 export const shell = {

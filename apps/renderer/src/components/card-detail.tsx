@@ -10,6 +10,7 @@ import { Checklists } from './checklists'
 import { Comments } from './comments'
 import { CardNumberCopy } from './card-number'
 import { BlockedBadge, CardDependencies } from './dependencies'
+import { CopyButtonsSection } from './copy-buttons'
 import { DueBadge } from './due-date'
 import { PriorityBadge } from './priority'
 import { RepeatBadge } from './repeat'
@@ -235,6 +236,8 @@ export function CardDetail({
               />
             )}
           </section>
+
+          <CopyButtonsSection card={card} apply={apply} readOnly={readOnly} />
 
           <Checklists card={card} apply={apply} readOnly={readOnly} />
 

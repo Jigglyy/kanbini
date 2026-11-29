@@ -31,6 +31,10 @@ export const IPC = {
   /** renderer → main: open an attachment in the OS's default app for its
    *  type (Photos, a PDF reader, ...). Returns { ok, error? }. */
   attachmentOpen: 'attachment:open',
+  /** renderer → main: copy what one of a card's copy buttons holds (its
+   *  text, or its files) to the system clipboard. Returns
+   *  CopyButtonResult. */
+  cardCopyButton: 'card:copyButton',
   /** renderer → main: fetch OG metadata + preview image from a URL,
    *  copy the image into userData/attachments, insert an attachment
    *  row (sourceUrl/sourceTitle set), then make it the card's cover.

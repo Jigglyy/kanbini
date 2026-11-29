@@ -8,7 +8,7 @@ import { applyMutation, getBoardView } from '@kanbini/db'
 import type { CardView } from '@kanbini/shared'
 import { startFakeChannel, type FakeChannel } from './_fake-channel'
 
-// Repeating cards over MCP: kanbini_update_card sets the rule, and an
+// Repeating cards over MCP: kanbini_manage_card update sets the rule, and an
 // AI completing the card spawns the next one (the channel's recorded
 // path), exactly as a click in the app would.
 
@@ -49,8 +49,9 @@ afterAll(async () => {
 })
 
 describe('repeat over MCP', () => {
-  it('sets a rule with kanbini_update_card', async () => {
-    const res = await call('kanbini_update_card', {
+  it('sets a rule with kanbini_manage_card update', async () => {
+    const res = await call('kanbini_manage_card', {
+      action: 'update',
       id: cardId,
       patch: { repeat: { unit: 'month', every: 1 } }
     })
@@ -62,7 +63,8 @@ describe('repeat over MCP', () => {
   })
 
   it('rejects a bad rule at the tool boundary', async () => {
-    const res = await call('kanbini_update_card', {
+    const res = await call('kanbini_manage_card', {
+      action: 'update',
       id: cardId,
       patch: { repeat: { unit: 'fortnight', every: 1 } }
     })
@@ -70,7 +72,7 @@ describe('repeat over MCP', () => {
   })
 
   it('completing it adds the next one', async () => {
-    await call('kanbini_update_card', { id: cardId, patch: { completed: true } })
+    await call('kanbini_manage_card', { action: 'update', id: cardId, patch: { completed: true } })
     const cards = getBoardView(channel.db)!.lists[0]!.cards.filter((c) => c.title === 'Pay rent')
     expect(cards.map((c) => [c.completed, c.repeat])).toEqual([
       [true, null],

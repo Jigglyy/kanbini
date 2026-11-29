@@ -42,6 +42,7 @@ function renderActivities(rows: ActivityView[]) {
     comments: [],
     attachments: [],
     coverAttachmentId: null,
+    copyButtons: [],
     collapsed: null,
     activities: rows,
     blockedBy: [],
@@ -57,6 +58,18 @@ describe('<Activity>', () => {
     vi.setSystemTime(new Date('2026-05-25T12:00:00Z'))
   })
   afterEach(() => vi.useRealTimers())
+
+  it('describes copy button changes', () => {
+    renderActivities([
+      makeActivity({ id: 'a1', type: 'copy-buttons', data: { added: ['Caption'], removed: [] } }),
+      makeActivity({ id: 'a2', type: 'copy-buttons', data: { added: [], removed: ['A', 'B'] } }),
+      makeActivity({ id: 'a3', type: 'copy-buttons', data: { added: ['X'], removed: ['Y'] } })
+    ])
+    const rows = screen.getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent(/added the copy button Caption/)
+    expect(rows[1]).toHaveTextContent(/removed the copy buttons A, B/)
+    expect(rows[2]).toHaveTextContent(/changed the copy buttons/)
+  })
 
   it('describes repeat events', () => {
     renderActivities([

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { zCopyButtons } from './copy-buttons'
 import {
   zBoardBackground,
   zCardDensity,
@@ -189,7 +190,10 @@ export const zMutation = z.discriminatedUnion('type', [
       collapsed: z.boolean().nullable().optional(),
       // Repeat rule (null = stop repeating). Completing a repeating card
       // spawns the next one; see card.spawnNext below.
-      repeat: zCardRepeat.nullable().optional()
+      repeat: zCardRepeat.nullable().optional(),
+      // One-click copy buttons, the whole list (null or [] = none). A
+      // files button may only name this card's own attachments.
+      copyButtons: zCopyButtons.nullable().optional()
     })
   }),
   z.object({ type: z.literal('card.delete'), id: z.string() }),

@@ -33,15 +33,9 @@ function unwrap(res, label) {
 // 1. List tools - verify write tools are present.
 const tools = (await client.listTools()).tools.map((t) => t.name)
 const expected = [
-  'kanbini_create_card',
-  'kanbini_update_card',
-  'kanbini_move_card',
-  'kanbini_delete_card',
-  'kanbini_set_card_labels',
-  'kanbini_post_comment',
-  'kanbini_create_checklist',
-  'kanbini_add_checklist_item',
-  'kanbini_toggle_checklist_item'
+  'kanbini_manage_card',
+  'kanbini_manage_comment',
+  'kanbini_manage_checklist'
 ]
 const missing = expected.filter((t) => !tools.includes(t))
 if (missing.length > 0) {
@@ -63,8 +57,8 @@ console.log(`target list: "${target.name}" (${target.cards.length} cards)`)
 // 3. Create a card.
 const created = unwrap(
   await client.callTool({
-    name: 'kanbini_create_card',
-    arguments: { listId: target.id, title: '🤖 Hello from MCP write tools!' }
+    name: 'kanbini_manage_card',
+    arguments: { action: 'create', listId: target.id, title: '🤖 Hello from MCP write tools!' }
   }),
   'create_card'
 )
@@ -78,8 +72,9 @@ try {
   const dueAt = Date.now() + 7 * 24 * 60 * 60 * 1000 // 7 days out
   unwrap(
     await client.callTool({
-      name: 'kanbini_update_card',
+      name: 'kanbini_manage_card',
       arguments: {
+        action: 'update',
         id: created.id,
         patch: {
           description:
@@ -95,8 +90,9 @@ try {
   // 5. Post an AI comment.
   unwrap(
     await client.callTool({
-      name: 'kanbini_post_comment',
+      name: 'kanbini_manage_comment',
       arguments: {
+        action: 'post',
         cardId: created.id,
         body: 'This comment was posted by the AI MCP tool - note the AI badge.'
       }
@@ -108,29 +104,29 @@ try {
   // 6. Add a checklist with two items, toggle one done.
   const cl = unwrap(
     await client.callTool({
-      name: 'kanbini_create_checklist',
-      arguments: { cardId: created.id, name: 'Smoke steps' }
+      name: 'kanbini_manage_checklist',
+      arguments: { action: 'create', cardId: created.id, name: 'Smoke steps' }
     }),
     'create_checklist'
   )
   const item1 = unwrap(
     await client.callTool({
-      name: 'kanbini_add_checklist_item',
-      arguments: { checklistId: cl.id, text: 'Card created via MCP' }
+      name: 'kanbini_manage_checklist',
+      arguments: { action: 'add_item', checklistId: cl.id, text: 'Card created via MCP' }
     }),
     'add_item_1'
   )
   unwrap(
     await client.callTool({
-      name: 'kanbini_add_checklist_item',
-      arguments: { checklistId: cl.id, text: 'Renderer reflected it live' }
+      name: 'kanbini_manage_checklist',
+      arguments: { action: 'add_item', checklistId: cl.id, text: 'Renderer reflected it live' }
     }),
     'add_item_2'
   )
   unwrap(
     await client.callTool({
-      name: 'kanbini_toggle_checklist_item',
-      arguments: { id: item1.id, completed: true }
+      name: 'kanbini_manage_checklist',
+      arguments: { action: 'update_item', id: item1.id, completed: true }
     }),
     'toggle_item'
   )
@@ -159,8 +155,8 @@ try {
   try {
     unwrap(
       await client.callTool({
-        name: 'kanbini_delete_card',
-        arguments: { id: created.id }
+        name: 'kanbini_delete',
+        arguments: { what: 'card', id: created.id }
       }),
       'delete_card'
     )

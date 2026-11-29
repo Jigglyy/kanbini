@@ -15,6 +15,7 @@ import {
   newId,
   orderKeysBetween,
   parseCardNumberRef,
+  visibleCopyButtons,
   zBoardBackground,
   zCardDensity,
   zCardPriority,
@@ -570,7 +571,9 @@ export function getBoardView(db: Db, boardId?: string): BoardView | null {
         .where(and(eq(card.listId, l.id), eq(card.archived, false)))
         .orderBy(...ordering)
         .all()
-        .map((c) => ({
+        .map((c) => {
+          const attachments = attachmentsFor(c.id)
+          return {
           id: c.id,
           // Always set once the insert finishes (migration 0016 trigger).
           number: c.number ?? 0,
@@ -586,12 +589,14 @@ export function getBoardView(db: Db, boardId?: string): BoardView | null {
           labelIds: labelIdsFor(c.id),
           checklists: checklistsFor(c.id),
           comments: commentsFor(c.id),
-          attachments: attachmentsFor(c.id),
+          attachments,
           coverAttachmentId: c.coverAttachmentId,
+          copyButtons: visibleCopyButtons(c.copyButtons, attachments.map((a) => a.id)),
           activities: activitiesFor(c.id),
           blockedBy: deps.blockedBy.get(c.id) ?? [],
           blocking: deps.blocking.get(c.id) ?? []
-        }))
+          }
+        })
       }
     })
   }
@@ -840,6 +845,7 @@ export function getCardView(db: Db, ref: string, boardId?: string) {
     comments,
     attachments,
     coverAttachmentId: c.coverAttachmentId,
+    copyButtons: visibleCopyButtons(c.copyButtons, attachments.map((a) => a.id)),
     activities,
     blockedBy: deps.blockedBy.get(cardId) ?? [],
     blocking: deps.blocking.get(cardId) ?? []

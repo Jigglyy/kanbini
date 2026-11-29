@@ -74,15 +74,15 @@ describe('MCP write tools - uncovered tools', () => {
     await channel?.close()
   })
 
-  it('kanbini_create_board mints a new empty board surfaced in list_boards', async () => {
+  it('manage_board create mints a new empty board surfaced in list_boards', async () => {
     const before = unwrap<Array<{ id: string }>>(
       await client.callTool({ name: 'kanbini_list_boards', arguments: {} }),
       'list_boards (before)'
     )
     const created = unwrap<{ id: string; boardId: string }>(
       await client.callTool({
-        name: 'kanbini_create_board',
-        arguments: { name: 'MCP-made board', description: 'via test' }
+        name: 'kanbini_manage_board',
+        arguments: { action: 'create', name: 'MCP-made board', description: 'via test' }
       }),
       'create_board'
     )
@@ -99,20 +99,20 @@ describe('MCP write tools - uncovered tools', () => {
     expect(fresh!.description).toBe('via test')
   })
 
-  it('kanbini_create_list + create_card(priority) populate a fresh board end-to-end', async () => {
+  it('manage_list create + manage_card create(priority) populate a fresh board end-to-end', async () => {
     // The full AI bootstrap path: create_board used to be a dead end
     // (no tool could add lists, so the new board stayed unusable).
     const board = unwrap<{ id: string }>(
       await client.callTool({
-        name: 'kanbini_create_board',
-        arguments: { name: 'Bootstrap board' }
+        name: 'kanbini_manage_board',
+        arguments: { action: 'create', name: 'Bootstrap board' }
       }),
       'create_board'
     )
     const list = unwrap<{ id: string; boardId: string }>(
       await client.callTool({
-        name: 'kanbini_create_list',
-        arguments: { boardId: board.id, name: 'Backlog' }
+        name: 'kanbini_manage_list',
+        arguments: { action: 'create', boardId: board.id, name: 'Backlog' }
       }),
       'create_list'
     )
@@ -120,8 +120,8 @@ describe('MCP write tools - uncovered tools', () => {
 
     const card = unwrap<{ id: string }>(
       await client.callTool({
-        name: 'kanbini_create_card',
-        arguments: { listId: list.id, title: 'Urgent thing', priority: 'urgent' }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'create', listId: list.id, title: 'Urgent thing', priority: 'urgent' }
       }),
       'create_card (priority)'
     )
@@ -148,7 +148,7 @@ describe('MCP write tools - uncovered tools', () => {
     expect(view.lists[0]!.cards.map((c) => c.id)).toEqual([card.id])
   })
 
-  it('kanbini_set_card_labels replaces the full label set (additive)', async () => {
+  it('manage_card set_labels replaces the full label set (additive)', async () => {
     const board = unwrap<{
       labels: Array<{ id: string; name: string }>
       lists: Array<{ cards: Array<{ id: string; labelIds: string[] }> }>
@@ -161,8 +161,8 @@ describe('MCP write tools - uncovered tools', () => {
     const allIds = board.labels.map((l) => l.id)
     unwrap(
       await client.callTool({
-        name: 'kanbini_set_card_labels',
-        arguments: { id: card.id, labelIds: allIds }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'set_labels', id: card.id, labelIds: allIds }
       }),
       'set_card_labels (all)'
     )
@@ -176,7 +176,7 @@ describe('MCP write tools - uncovered tools', () => {
     expect(detail.labelIds.sort()).toEqual([...allIds].sort())
   })
 
-  it('kanbini_set_card_labels with an empty array removes every label', async () => {
+  it('manage_card set_labels with an empty array removes every label', async () => {
     const board = unwrap<{
       lists: Array<{ cards: Array<{ id: string }> }>
     }>(
@@ -186,8 +186,8 @@ describe('MCP write tools - uncovered tools', () => {
     const card = board.lists[0]!.cards[0]!
     unwrap(
       await client.callTool({
-        name: 'kanbini_set_card_labels',
-        arguments: { id: card.id, labelIds: [] }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'set_labels', id: card.id, labelIds: [] }
       }),
       'set_card_labels (empty)'
     )
@@ -201,7 +201,7 @@ describe('MCP write tools - uncovered tools', () => {
     expect(detail.labelIds).toEqual([])
   })
 
-  it('kanbini_move_card moves a card between lists (start of new list)', async () => {
+  it('manage_card move moves a card between lists (start of new list)', async () => {
     const board = unwrap<{
       lists: Array<{
         id: string
@@ -220,8 +220,9 @@ describe('MCP write tools - uncovered tools', () => {
 
     unwrap(
       await client.callTool({
-        name: 'kanbini_move_card',
+        name: 'kanbini_manage_card',
         arguments: {
+          action: 'move',
           id: movingCard!.id,
           toListId: to!.id,
           beforeId: null,
@@ -246,7 +247,7 @@ describe('MCP write tools - uncovered tools', () => {
     expect(toAfter.cards.some((c) => c.id === movingCard!.id)).toBe(true)
   })
 
-  it('kanbini_post_comment recovers line breaks from a body sent with literal "\\n" escapes', async () => {
+  it('manage_comment post recovers line breaks from a body sent with literal "\\n" escapes', async () => {
     // Some MCP clients send the whole body with the escape sequences
     // written out literally (backslash + 'n' rather than a real
     // newline). Markdown then renders "\n" as text and the breaks
@@ -263,8 +264,8 @@ describe('MCP write tools - uncovered tools', () => {
     const escaped = 'Implemented.\\n\\n- one\\n- two'
     unwrap(
       await client.callTool({
-        name: 'kanbini_post_comment',
-        arguments: { cardId: card.id, body: escaped }
+        name: 'kanbini_manage_comment',
+        arguments: { action: 'post', cardId: card.id, body: escaped }
       }),
       'post_comment (escaped)'
     )
@@ -285,7 +286,7 @@ describe('MCP write tools - uncovered tools', () => {
     expect(posted!.body).not.toContain('\\n')
   })
 
-  it('kanbini_move_card defaults missing beforeId/afterId to null', async () => {
+  it('manage_card move defaults missing beforeId/afterId to null', async () => {
     const board = unwrap<{
       lists: Array<{
         id: string
@@ -300,8 +301,8 @@ describe('MCP write tools - uncovered tools', () => {
     // No-arg move (no beforeId / afterId) - the renderer code path
     // that maps to "send card to the end of its list".
     const res = await client.callTool({
-      name: 'kanbini_move_card',
-      arguments: { id: card.id, toListId: targetList.id }
+      name: 'kanbini_manage_card',
+      arguments: { action: 'move', id: card.id, toListId: targetList.id }
     })
     expect((res as { isError?: boolean }).isError).toBeFalsy()
   })
@@ -358,8 +359,8 @@ describe('MCP write tools - validation errors', () => {
     )
     expectValidationError(
       await client.callTool({
-        name: 'kanbini_create_card',
-        arguments: { listId: board.lists[0]!.id, title: '' }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'create', listId: board.lists[0]!.id, title: '' }
       }),
       'title'
     )
@@ -368,8 +369,8 @@ describe('MCP write tools - validation errors', () => {
   it('rejects create_board with empty name', async () => {
     expectValidationError(
       await client.callTool({
-        name: 'kanbini_create_board',
-        arguments: { name: '' }
+        name: 'kanbini_manage_board',
+        arguments: { action: 'create', name: '' }
       }),
       'name'
     )
@@ -378,8 +379,8 @@ describe('MCP write tools - validation errors', () => {
   it('rejects create_list with empty name', async () => {
     expectValidationError(
       await client.callTool({
-        name: 'kanbini_create_list',
-        arguments: { boardId: 'whatever', name: '' }
+        name: 'kanbini_manage_list',
+        arguments: { action: 'create', boardId: 'whatever', name: '' }
       }),
       'name'
     )
@@ -388,8 +389,8 @@ describe('MCP write tools - validation errors', () => {
   it('rejects create_card with an invalid priority enum', async () => {
     expectValidationError(
       await client.callTool({
-        name: 'kanbini_create_card',
-        arguments: { listId: 'whatever', title: 'x', priority: 'asap' }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'create', listId: 'whatever', title: 'x', priority: 'asap' }
       }),
       'priority'
     )
@@ -398,8 +399,8 @@ describe('MCP write tools - validation errors', () => {
   it('rejects post_comment with empty body', async () => {
     expectValidationError(
       await client.callTool({
-        name: 'kanbini_post_comment',
-        arguments: { cardId: 'whatever', body: '' }
+        name: 'kanbini_manage_comment',
+        arguments: { action: 'post', cardId: 'whatever', body: '' }
       }),
       'body'
     )
@@ -408,8 +409,9 @@ describe('MCP write tools - validation errors', () => {
   it('rejects update_card with an invalid priority enum', async () => {
     expectValidationError(
       await client.callTool({
-        name: 'kanbini_update_card',
+        name: 'kanbini_manage_card',
         arguments: {
+          action: 'update',
           id: 'whatever',
           patch: { priority: 'critical' }
         }
@@ -461,32 +463,32 @@ describe('MCP write tools - offline behaviour (ADR-0045)', () => {
     await rm(tmp, { recursive: true, force: true })
   })
 
-  it('kanbini_create_board errors with the updated offline message', async () => {
+  it('manage_board create errors with the updated offline message', async () => {
     const text = unwrapError(
       await client.callTool({
-        name: 'kanbini_create_board',
-        arguments: { name: 'offline attempt' }
+        name: 'kanbini_manage_board',
+        arguments: { action: 'create', name: 'offline attempt' }
       })
     )
     expect(text).toMatch(/desktop app is not running/i)
     expect(text).toMatch(/writes need the app open/i)
   })
 
-  it('kanbini_create_card errors with the updated offline message', async () => {
+  it('manage_card create errors with the updated offline message', async () => {
     const text = unwrapError(
       await client.callTool({
-        name: 'kanbini_create_card',
-        arguments: { listId: 'whatever', title: 'offline' }
+        name: 'kanbini_manage_card',
+        arguments: { action: 'create', listId: 'whatever', title: 'offline' }
       })
     )
     expect(text).toMatch(/desktop app is not running/i)
   })
 
-  it('kanbini_post_comment errors with the updated offline message', async () => {
+  it('manage_comment post errors with the updated offline message', async () => {
     const text = unwrapError(
       await client.callTool({
-        name: 'kanbini_post_comment',
-        arguments: { cardId: 'whatever', body: 'hello' }
+        name: 'kanbini_manage_comment',
+        arguments: { action: 'post', cardId: 'whatever', body: 'hello' }
       })
     )
     expect(text).toMatch(/desktop app is not running/i)
@@ -495,8 +497,8 @@ describe('MCP write tools - offline behaviour (ADR-0045)', () => {
   it('mentions that reads fall back to the export', async () => {
     const text = unwrapError(
       await client.callTool({
-        name: 'kanbini_delete_card',
-        arguments: { id: 'whatever' }
+        name: 'kanbini_delete',
+        arguments: { what: 'card', id: 'whatever' }
       })
     )
     expect(text).toMatch(/reads fall back/i)

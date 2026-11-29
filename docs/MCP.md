@@ -306,47 +306,52 @@ rest. List fields at their defaults are left out too.
 
 | Argument  | Type     | Required | Notes                                                      |
 |-----------|----------|----------|------------------------------------------------------------|
-| `boardId` | `string` | no       | Board id or exact name. Defaults to the first board.       |
+| `boardId` | `string` | no       | Board id or exact name. Defaults to the first board; required with `listId`. |
+| `cardsPerList` | `number` | no  | Cards shown per list (default 50); a longer list reports `moreCards`. |
 | `detail`  | `"summary" \| "full"` | no | `full` returns every card with all of its content (the renderer's shape). Large on a big board. |
 
 Archived cards are left out. Archived lists are included with
 `closed: true` and no cards. Returns `null` if the board doesn't
 match anything.
 
-#### `kanbini_get_list_cards`
+**One list, filtered and paged.** Pass `listId` (id or exact name) and
+the read returns only that list's cards, as the same one-line summaries
+(or `detail: "full"`):
 
-One list's cards, filtered and paged, as the same one-line summaries
-(or `detail: "full"`).
-
-| Argument  | Type     | Required | Notes |
-|-----------|----------|----------|-------|
-| `boardId` | `string` | yes | Board id or exact name. |
-| `listId`  | `string` | yes | List id or exact name. |
-| `status`  | `"open" \| "completed" \| "all"` | no | Default `all`. |
-| `label`   | `string` | no | Label name or id the card carries. |
-| `priority` | `string` | no | `low` / `medium` / `high` / `urgent`, or `none`. |
-| `dueFrom` / `dueTo` | `string` | no | YYYY-MM-DD, inclusive. A card with no due date never matches. |
-| `hasDue`  | `boolean` | no | |
-| `query`   | `string` | no | Text in the title or description, any case. |
-| `limit` / `offset` | `number` | no | Page size (default 50, max 200) and start. |
-| `detail`  | `"summary" \| "full"` | no | |
+| Argument  | Type     | Notes |
+|-----------|----------|-------|
+| `listId`  | `string` | List id or exact name. |
+| `status`  | `"open" \| "completed" \| "all"` | Default `all`. |
+| `label`   | `string` | Label name or id the card carries. |
+| `priority` | `string` | `low` / `medium` / `high` / `urgent`, or `none`. |
+| `dueFrom` / `dueTo` | `string` | YYYY-MM-DD, inclusive. A card with no due date never matches. |
+| `hasDue`  | `boolean` | |
+| `query`   | `string` | Text in the title or description, any case. |
+| `limit` / `offset` | `number` | Page size (default 50, max 200) and start. |
 
 Returns `{ boardId, list: { id, name, cardCount }, matched, offset,
-cards, more? }`; `more: true` means another page follows.
+cards, more? }`; `more: true` means another page follows. The filters
+without a `listId` are an error rather than silently ignored.
 
 #### `kanbini_get_card`
 
-Returns one card by id with the same depth as a card inside the
-board view, including its "waiting on" links: `blockedBy` (cards it
-waits on) and `blocking` (cards waiting on it), each
-`{ cardId, title, completed, archived, boardId, boardName, listName }`,
-oldest link first. A card is blocked while any `blockedBy` card is
-neither completed nor archived.
+Returns one card with its content, including its "waiting on" links:
+`blockedBy` (cards it waits on) and `blocking` (cards waiting on it),
+each `{ cardId, title, completed, archived, boardId, boardName,
+listName }`, oldest link first. A card is blocked while any `blockedBy`
+card is neither completed nor archived.
+
+To keep the read small it leaves out the app's internal fields (list
+positions, attachment storage paths and dates, ids that point back at
+the card) and returns only the last 5 activity entries, with
+`olderActivity` counting the rest; `history: true` returns them all (up
+to the app's 30).
 
 | Argument | Type     | Required | Notes                                                        |
 |----------|----------|----------|--------------------------------------------------------------|
-| `id`     | `string` | yes      | UUIDv7 from `get_board`, or the card's number (`#142` / `142`). |
-| `boardId` | `string` | with a number | The board the number is on. Ignored for an id. |
+| `id`     | `string` | yes      | The card's id, its number (`#142` / `142`), or its exact title (any case). |
+| `boardId` | `string` | with a number or title | The board the card is on. Ignored for an id. |
+| `history` | `boolean` | no | `true`: every recent activity entry, not just the last 5. |
 
 Every card carries `number`: the short `#N` the app shows on it,
 counted per board (every board has its own #1, #2, ...) and never
@@ -406,9 +411,9 @@ board, in search, or in the home counts; in the app they're under the
 board's pencil menu > **Archived...**, and from an AI this is how to
 find them again.
 
-| Argument  | Type     | Required |
-|-----------|----------|----------|
-| `boardId` | `string` | yes      |
+| Argument  | Type     | Required | Notes |
+|-----------|----------|----------|-------|
+| `boardId` | `string` | yes      | Board id or exact name. |
 
 Returns `{ boardId, lists, cards }`:
 
@@ -420,75 +425,46 @@ Returns `{ boardId, lists, cards }`:
   `listClosed` is true the card is in an archived list, so restoring
   the card alone won't make it visible.
 
-Returns `null` for an unknown board. Falls back to the on-disk export
-when the app is closed, like the other reads.
+Returns `null` for an unknown board id (a name that matches no board is
+an error listing the boards). Restore with the `archive` action of
+`kanbini_manage_card` / `kanbini_manage_list` and `archived: false`.
+Falls back to the on-disk export when the app is closed, like the other
+reads.
 
 ### Write
 
-All write tools return `{ id, boardId }` (the affected entity + its
-board, for scoped refetch). Every successful write fires
+Writes are grouped into one tool per thing, each with an `action`
+argument that picks what to do (`kanbini_manage_card` with `action:
+"move"`, and so on). Each action takes its own arguments, listed below;
+an argument the action doesn't take is an error naming the ones it does.
+Nothing in the `manage` tools deletes: every delete is `kanbini_delete`,
+so a client can let the AI change things freely and still ask before it
+deletes anything (it's the only write tool marked destructive).
+All of them return `{ id, boardId }` (the affected entity + its board,
+for scoped refetch). Every successful write fires
 `broadcastChange(boardId)` on the desktop side, so the open
 renderer reflects the edit live.
 
-**Names and numbers instead of ids.** Every tool that takes a card
-also accepts its number (`#142` or `142`), and every tool that takes a
-list or label accepts its exact name (any case), together with a
-`boardId` argument naming the board (its id or exact name; numbers are
-counted per board). Boards can be named by name wherever a board id
-goes. The MCP server looks them up (one board read per call) and turns
-them into ids; a number or name without a board, a name that matches
-nothing (the error lists what's there), or a name two open lists share
-is an error. A `due` argument (YYYY-MM-DD) can stand in for `dueAt`
-(epoch ms at local midnight).
+**Names, numbers and titles instead of ids.** Every tool that takes a
+card also accepts its number (`#142` or `142`) or its exact title (any
+case), and every tool that takes a list or label accepts its exact
+name, together with a `boardId` argument naming the board (its id or
+exact name; numbers are counted per board). Boards can be named by name
+wherever a board id goes. A checklist item can be named by its card and
+its text or place (`update_item`). The MCP server looks them up (one
+board read per call) and turns them into ids, which saves the AI a
+search or a card read before most changes; a number, name or title
+without a board, one that matches nothing (the error lists what's
+there), or one two cards or open lists share (the error names their
+numbers) is an error, never a guess. Due dates are days, `due`
+(YYYY-MM-DD); the app stores local midnight.
 
-#### `kanbini_batch`
-Many changes in one call, applied as one: all of them or none, and one
-Ctrl+Z in the app takes them all back.
+#### `kanbini_manage_card`
+One card, chosen with `action`: `create`, `update`, `move`, `copy`,
+`archive`, `set_labels`, `add_blocker`, `remove_blocker`.
+Every action but `create` takes the card as `id`.
 
-| Argument  | Type     | Required | Notes |
-|-----------|----------|----------|-------|
-| `boardId` | `string` | no  | The default board for every step (id or name). |
-| `steps`   | `array`  | yes | Up to 200 `{ op, ...arguments }`. `op` is a write tool's name without `kanbini_`; the arguments are that tool's. |
-
-A create step can take `ref: "name"`; later steps pass `"$name"`
-wherever an id goes. Lists and labels made earlier in the batch can also
-be named by name.
-
-```json
-{"boardId":"Dice Inc","steps":[
-  {"op":"create_list","name":"Sprint 4","ref":"s4"},
-  {"op":"create_card","listId":"$s4","title":"Profile drags","labels":["Perf"],"ref":"prof"},
-  {"op":"add_blocker","cardId":"$prof","blockerId":"#142"},
-  {"op":"archive_card","id":"#97","archived":true}]}
-```
-
-Every step is checked (arguments, names, numbers) before anything
-changes; a step the app then refuses rolls the whole batch back. Either
-way the error starts with `Step N (op)`. Returns `{ changes, steps: [{
-step, op, id, ref? }] }`. Attachments can't be batched (they move
-files). Up to 500 underlying changes per batch (a card with labels and a
-checklist is several).
-
-#### `kanbini_create_board`
-Create a new empty board (no lists, no cards). Auto-assigned to
-Kanbini's default project (projects are hidden in the UI).
-`id` and `boardId` in the result both equal the new board's id.
-
-| Argument      | Type     | Required | Notes                                       |
-|---------------|----------|----------|---------------------------------------------|
-| `name`        | `string` | yes      | Min length 1.                               |
-| `description` | `string` | no       | Optional short blurb shown on the home grid.|
-
-#### `kanbini_create_list`
-Append a list (column) to the right end of a board. Use the returned
-`id` as the `listId` for `kanbini_create_card`.
-
-| Argument  | Type     | Required | Notes         |
-|-----------|----------|----------|---------------|
-| `boardId` | `string` | yes      |               |
-| `name`    | `string` | yes      | Min length 1. |
-
-#### `kanbini_create_card`
+##### `create`
 Create a whole card in one call (one undo step). It goes at the end of
 the list unless `beforeId` / `afterId` place it.
 
@@ -498,27 +474,45 @@ the list unless `beforeId` / `afterId` place it.
 | `boardId`  | `string` | no       | Needed for list / label names and card numbers.                             |
 | `title`    | `string` | yes      | Min length 1.                                                               |
 | `description` | `string` | no    | Markdown.                                                                   |
-| `due` / `dueAt` | `string` / `number` | no | YYYY-MM-DD, or epoch ms at local midnight.                     |
+| `due`      | `string` | no       | YYYY-MM-DD.                                                                 |
 | `priority` | `string` | no       | One of `low` / `medium` / `high` / `urgent`; omit for unprioritised.        |
 | `labels`   | `string[]` | no     | Label names or ids on that board.                                           |
 | `checklists` | `{ name, items?: string[] }[]` | no | Each becomes a checklist with those items.                |
-| `repeat`   | `object` | no       | As in `kanbini_update_card`.                                                |
+| `repeat`   | `object` | no       | As in `update`.                                                             |
 | `completed` | `boolean` | no     |                                                                             |
+| `copyButtons` | `{ label, text }[]` | no | Text copy buttons (see below). A new card has no files yet, so files buttons go on with `update`. |
 | `beforeId` / `afterId` | `string` | no | The card directly above / below it.                                 |
 
-#### `kanbini_update_card`
+##### `update`
 Patch one or more card fields. Omit fields you don't want to change.
 
 | Patch field           | Type             | Notes                              |
 |-----------------------|------------------|------------------------------------|
 | `title`               | `string`         | Min length 1.                      |
 | `description`         | `string \| null` | Markdown. `null` clears.           |
-| `dueAt`               | `number \| null` | Epoch ms. `null` clears.           |
+| `due`                 | `string \| null` | YYYY-MM-DD. `null` clears.         |
 | `completed`           | `boolean`        | Toggles the checkbox.              |
 | `coverAttachmentId`   | `string \| null` | Set or clear the cover banner.     |
 | `priority`            | `"low" \| "medium" \| "high" \| "urgent" \| null` | `null` clears. |
 | `collapsed`           | `boolean \| null` | How the card is drawn in its list: `true` compact, `false` always full, `null` follows the list's `cardDensity`. Display only. |
 | `repeat`              | `{ unit, every } \| null` | Make the card repeat: `unit` is `day`, `week`, `month`, or `year`; `every` is 1-99. `null` stops it. |
+| `copyButtons`         | `button[] \| null` | The card's whole list of copy buttons (below). `[]` or `null` removes them all. |
+
+**Copy buttons.** One-click buttons on the card that put something on
+the user's clipboard, for things they'll paste somewhere else: a prompt,
+a command, the images for a post. Each is `{ label, text }` (copies the
+text) or `{ label, files }`, where `files` names attachments of the same
+card by id or file name (copies those files: on Windows as files, pasted
+into Explorer, a chat or an upload box, with a single image also as a
+picture; elsewhere a button copies one image as a picture). Up to 12
+buttons, 50 files each, labels up to 60 characters. `copyButtons`
+replaces the whole list, so to keep a button pass it back with its `id`
+(from `kanbini_get_card`'s `copyButtons`, stored as `{ id, label, kind:
+"text", text }` or `{ id, label, kind: "files", attachmentIds }`). The
+buttons show on the card in its list and in the card detail, where the
+user can remove one; a files button whose attachments were all deleted
+stops showing. The control channel's `card.update` takes the stored
+form and refuses an attachment of another card.
 
 **Repeating cards.** Completing a card that has a `repeat` rule (by
 `completed: true`, a bulk complete, or moving it into a list whose
@@ -530,7 +524,7 @@ card was worked in (for a move, the list it came from). The rule moves to
 the new card, so the finished one never repeats twice. In the app, one
 Ctrl+Z undoes the completion and removes the new card together.
 
-#### `kanbini_move_card`
+##### `move`
 Move a card between lists, or reorder within its list.
 
 | Argument    | Type             | Notes                                              |
@@ -549,7 +543,7 @@ next number (numbers are per board); undo gives the old one back. Its
 labels follow by name: the other board's label with the same name (any
 case), or a new one there in the same colour.
 
-#### `kanbini_copy_card`
+##### `copy`
 Copy a card into any list, on its own board or another one.
 
 | Argument    | Type             | Notes                                              |
@@ -567,104 +561,7 @@ Comments, activity and "waiting on" links stay with the original. It
 gets its own card number. Pass the original as `beforeId` to put the
 copy right under it.
 
-#### `kanbini_delete_card`
-Permanently delete a card. Checklists, comments, and attachment rows
-cascade. The attachment files are left on disk and removed by the app's
-startup cleanup sweep once they're more than an hour old.
-
-| Argument | Type     | Required |
-|----------|----------|----------|
-| `id`     | `string` | yes      |
-
-#### `kanbini_set_card_labels`
-Set, add or remove a card's labels.
-
-| Argument    | Type       | Notes                                |
-|-------------|------------|--------------------------------------|
-| `id`        | `string`   | Card id or number.                   |
-| `labelIds`  | `string[]` | Label ids or names. With the default mode, `[]` removes all labels. |
-| `mode`      | `"replace" \| "add" \| "remove"` | Default `replace` (exactly these labels). |
-
-Every id must be a label on the **card's own board**. An unknown id or
-one from another board is rejected and nothing changes. Make a missing
-label with `kanbini_create_label`.
-
-#### `kanbini_add_blocker`
-Make card `cardId` wait on card `blockerId`. The app marks it "Blocked"
-until the blocker is completed or archived.
-
-| Argument    | Type     | Notes                                   |
-|-------------|----------|-----------------------------------------|
-| `cardId`    | `string` | The card that has to wait.              |
-| `blockerId` | `string` | The card that has to be done first.     |
-
-The two cards may be on different boards. Adding a link that exists is a
-no-op. A self-link, or a link that would close a loop (`blockerId`
-already waits on `cardId`, directly or through other cards), is rejected
-and nothing changes. Undoable in the app.
-
-#### `kanbini_remove_blocker`
-Same arguments. Removes the link; removing one that doesn't exist is a
-no-op.
-
-#### `kanbini_post_comment`
-Post a comment **as the AI** - author is forced to `'ai'`, so the
-UI renders it with the AI badge.
-
-| Argument | Type     | Required |
-|----------|----------|----------|
-| `cardId` | `string` | yes      |
-| `body`   | `string` | yes      |
-
-Body is Markdown.
-
-#### `kanbini_create_checklist`
-Add a new checklist to a card. Use the returned id with
-`kanbini_add_checklist_item` to populate it.
-
-| Argument | Type     | Required |
-|----------|----------|----------|
-| `cardId` | `string` | yes      |
-| `name`   | `string` | yes      |
-
-#### `kanbini_add_checklist_item`
-Append one item to an existing checklist.
-
-| Argument       | Type     | Required |
-|----------------|----------|----------|
-| `checklistId`  | `string` | yes      |
-| `text`         | `string` | yes      |
-
-#### `kanbini_toggle_checklist_item`
-Mark a checklist item complete (`true`) or reopen it (`false`).
-
-| Argument    | Type      | Required |
-|-------------|-----------|----------|
-| `id`        | `string`  | yes      |
-| `completed` | `boolean` | yes      |
-
-#### `kanbini_update_checklist_item`
-Change an item's `text` and/or `completed` (pass at least one).
-
-#### `kanbini_move_checklist_item`
-Move an item within its checklist or to another checklist
-(`toChecklistId`, possibly on another card). `beforeId` / `afterId` are
-the items that will sit directly above / below it, like a card move;
-omit both for the end.
-
-#### `kanbini_delete_checklist_item`
-Remove one item. Argument: `id`.
-
-#### `kanbini_rename_checklist` / `kanbini_delete_checklist`
-Rename a checklist (`id`, `name`), or delete it with all of its items
-(`id`).
-
-#### `kanbini_update_comment` / `kanbini_delete_comment`
-Replace a comment's `body` (Markdown), or delete it. Ids are in the
-card's `comments`. The tool descriptions ask the AI to change a comment
-the user wrote (author `null`) only when asked.
-
-#### `kanbini_archive_card`
+##### `archive`
 Archive (`archived: true`) or restore (`archived: false`) a card. An
 archived card leaves the board, search, and counts but keeps its list,
 position, and everything attached, so restoring puts it back where it
@@ -675,34 +572,51 @@ was. Logged in the card's activity feed and undoable with Ctrl+Z.
 | `id`       | `string`  | yes      |
 | `archived` | `boolean` | yes      |
 
-### Colours
+##### `set_labels`
+Set, add or remove a card's labels.
 
-Every tool that takes a colour accepts either a **palette name** -
-`red`, `orange`, `amber`, `yellow`, `lime`, `green`, `teal`, `cyan`,
-`sky`, `blue`, `indigo`, `purple`, `pink`, `rose` (case-insensitive) -
-or a raw CSS colour string (32 characters max). Names resolve to the
-exact swatch the app's colour pickers offer, so prefer them; a raw
-colour still works, and the picker shows it as an extra swatch.
+| Argument    | Type       | Notes                                |
+|-------------|------------|--------------------------------------|
+| `id`        | `string`   | Card id or number.                   |
+| `labelIds`  | `string[]` | Label ids or names. With the default mode, `[]` removes all labels. |
+| `mode`      | `"replace" \| "add" \| "remove"` | Default `replace` (exactly these labels). |
 
-### Boards and lists
+Every id must be a label on the **card's own board**. An unknown id or
+one from another board is rejected and nothing changes. Make a missing
+label with `kanbini_manage_label` create.
 
-#### `kanbini_update_board`
-Patch a board. Omit fields you don't want to change.
+##### `add_blocker`
+Make card `id` wait on card `blockerId`. The app marks it "Blocked"
+until the blocker is completed or archived.
 
-| Field         | Type                 | Notes                                        |
-|---------------|----------------------|----------------------------------------------|
-| `id`          | `string`             | Board id.                                    |
-| `patch.name`        | `string`       | Rename.                                      |
-| `patch.description` | `string \| null` | Home-picker blurb; `null` clears it.       |
-| `patch.color`       | colour `\| null` | Accent on the home card + header; `null` clears it. |
-| `patch.pinned`      | `boolean`      | Favourite to the top of the home picker.     |
+| Argument    | Type     | Notes                                   |
+|-------------|----------|-----------------------------------------|
+| `id`        | `string` | The card that has to wait.              |
+| `blockerId` | `string` | The card that has to be done first.     |
 
-#### `kanbini_archive_board`
-Archive or restore a board (`id`, `archived`). An archived board is
-hidden from the home picker (still reachable with "Show archived") and
-its cards drop out of search. Nothing is deleted.
+The two cards may be on different boards. Adding a link that exists is a
+no-op. A self-link, or a link that would close a loop (`blockerId`
+already waits on `id`, directly or through other cards), is rejected
+and nothing changes. Undoable in the app.
 
-#### `kanbini_update_list`
+##### `remove_blocker`
+Same arguments. Removes the link; removing one that doesn't exist is a
+no-op.
+
+#### `kanbini_manage_list`
+One list (column), chosen with `action`: `create`, `update`, `move`,
+`archive`.
+
+##### `create`
+Append a list (column) to the right end of a board. Use the returned
+`id` as the `listId` for a `kanbini_manage_card` create.
+
+| Argument  | Type     | Required | Notes         |
+|-----------|----------|----------|---------------|
+| `boardId` | `string` | yes      |               |
+| `name`    | `string` | yes      | Min length 1. |
+
+##### `update`
 Patch a list. Omit fields you don't want to change.
 
 | Field            | Type                  | Notes |
@@ -729,7 +643,7 @@ list), `due-asc` (soonest first, undated last), `title-asc` /
 `manual` keeps the sorted order that was on screen as the new drag
 order.
 
-#### `kanbini_move_list`
+##### `move`
 Reorder a list on its board.
 
 | Argument   | Type             | Notes |
@@ -741,38 +655,115 @@ Reorder a list on its board.
 One neighbour is enough (the server fills in the other). Omit both for
 the far right; pass only `afterId` = the first list for the far left.
 
-#### `kanbini_delete_list` / `kanbini_delete_board`
-Permanently delete a list with all of its cards, or a board with all of
-its lists, cards and labels (`id`). The descriptions steer the AI to
-archiving unless the user asks for a delete. Both are undoable in the
-app: Ctrl+Z on the board for a list, from the boards home for a board.
-
-#### `kanbini_archive_list`
+##### `archive`
 Archive or restore a whole list with its cards (`id`, `archived`).
 Nothing is deleted, and restoring brings it back in its original slot.
 Find archived lists with `kanbini_list_archived`.
 
-### Labels
+#### `kanbini_manage_board`
+One board, chosen with `action`: `create`, `update`, `archive`. `id`
+is the board's id or exact name.
 
+##### `create`
+Create a new empty board (no lists, no cards). Auto-assigned to
+Kanbini's default project (projects are hidden in the UI).
+`id` and `boardId` in the result both equal the new board's id.
+
+| Argument      | Type     | Required | Notes                                       |
+|---------------|----------|----------|---------------------------------------------|
+| `name`        | `string` | yes      | Min length 1.                               |
+| `description` | `string` | no       | Optional short blurb shown on the home grid.|
+
+##### `update`
+Patch a board. Omit fields you don't want to change.
+
+| Field         | Type                 | Notes                                        |
+|---------------|----------------------|----------------------------------------------|
+| `id`          | `string`             | Board id.                                    |
+| `patch.name`        | `string`       | Rename.                                      |
+| `patch.description` | `string \| null` | Home-picker blurb; `null` clears it.       |
+| `patch.color`       | colour `\| null` | Accent on the home card + header; `null` clears it. |
+| `patch.pinned`      | `boolean`      | Favourite to the top of the home picker.     |
+
+##### `archive`
+Archive or restore a board (`id`, `archived`). An archived board is
+hidden from the home picker (still reachable with "Show archived") and
+its cards drop out of search. Nothing is deleted.
+
+#### `kanbini_manage_checklist`
+A card's checklists and their items, chosen with `action`: `create`,
+`rename`, `add_item`, `update_item`, `move_item`. Ids are in the card's
+`checklists` (`kanbini_get_card`).
+
+##### `create`
+Add a checklist to a card, with its items in the same call.
+
+| Argument | Type       | Required |
+|----------|------------|----------|
+| `cardId` | `string`   | yes      |
+| `name`   | `string`   | yes      |
+| `items`  | `string[]` | no (up to 200, in order) |
+
+##### `rename`
+Rename a checklist (`id`, `name`).
+
+##### `add_item`
+Append one item to an existing checklist.
+
+| Argument       | Type     | Required |
+|----------------|----------|----------|
+| `checklistId`  | `string` | yes      |
+| `text`         | `string` | yes      |
+
+##### `update_item`
+Change an item: its `text`, and/or tick it with `completed` (`true`
+done, `false` open); pass at least one. Name the item by its `id`, or by
+`cardId` (+ `boardId`) with its current text as `item` or its place as
+`position` (1 = first); add `checklist` (its name) when the card has
+more than one. So "tick Features on #3" is one call, without reading
+the card first.
+
+##### `move_item`
+Move an item within its checklist or to another checklist
+(`toChecklistId`, possibly on another card). `beforeId` / `afterId` are
+the items that will sit directly above / below it, like a card move;
+omit both for the end.
+
+#### `kanbini_manage_comment`
+Comments on a card, chosen with `action`: `post`, `update`.
+
+##### `post`
+Post a comment **as the AI** - author is forced to `'ai'`, so the
+UI renders it with the AI badge.
+
+| Argument | Type     | Required |
+|----------|----------|----------|
+| `cardId` | `string` | yes      |
+| `body`   | `string` | yes      |
+
+Body is Markdown.
+
+##### `update`
+Replace a comment's `body` (Markdown). Ids are in the card's
+`comments`. The tool descriptions ask the AI to change a comment the
+user wrote (author `null`) only when asked.
+
+#### `kanbini_manage_label`
+A board's labels, chosen with `action`: `create`, `update`.
 Labels belong to one board.
 
-#### `kanbini_create_label`
+##### `create`
 `boardId`, `name`, `color` (required). Returns `{ id, boardId }`; put it
-on cards with `kanbini_set_card_labels`. Check the board's existing
+on cards with `kanbini_manage_card` set_labels. Check the board's existing
 `labels[]` first to avoid near-duplicates.
 
-#### `kanbini_update_label`
+##### `update`
 `id` plus a `patch` of `name` and/or `color`. The change shows on
 every card with the label.
 
-#### `kanbini_delete_label`
-`id`. Removes the label from its board and from every card that has
-it. Ctrl+Z in the app restores it on the same cards.
-
-### Attachments
-
 #### `kanbini_add_attachment`
-Attach a file to a card from **one** of two sources:
+Attach a file to a card from **one** of two sources. Not a batch step:
+it moves a file.
 
 | Argument   | Type                 | Notes |
 |------------|----------------------|-------|
@@ -789,12 +780,63 @@ are made safe as one path segment before touching disk, so a name like
 
 Returns the stored attachment (`id`, `filename`, `relPath`, `mime`,
 `size`, ...) plus `boardId`. To make an image the card's cover, pass its
-`id` as `coverAttachmentId` to `kanbini_update_card`.
+`id` as `coverAttachmentId` to a `kanbini_manage_card` update.
 
-#### `kanbini_delete_attachment`
-`id`. Deletes the attachment **and its file**, and clears the card's
-cover if it pointed there. Ctrl+Z in the app restores the entry but not
-the file.
+#### `kanbini_delete`
+Deletes one thing for good, chosen with `what`; `id` names it (`#142`
+for a card, or a list / label / board by name, with `boardId`). The
+description steers the AI to archiving a card, list or board instead,
+unless the user asks for a delete, and to say what goes first. Every
+delete can be undone in the app with Ctrl+Z (on the board, or from the
+boards home for a board), except an attachment's file.
+
+| `what`           | Deletes |
+|------------------|---------|
+| `card`           | The card, its checklists, comments and attachment rows. The attachment files stay on disk until the app's startup cleanup sweep (after an hour). |
+| `list`           | The list and every card in it. |
+| `board`          | The board with every list, card and label. |
+| `label`          | The label, which comes off every card that has it. |
+| `checklist`      | The checklist and its items. |
+| `checklist_item` | One item. |
+| `comment`        | One comment. |
+| `attachment`     | The attachment **and its file**; clears the card's cover if it pointed there. Not a batch step. |
+
+#### `kanbini_batch`
+Many changes in one call, applied as one: all of them or none, and one
+Ctrl+Z in the app takes them all back.
+
+| Argument  | Type     | Required | Notes |
+|-----------|----------|----------|-------|
+| `boardId` | `string` | no  | The default board for every step (id or name). |
+| `steps`   | `array`  | yes | Up to 200 `{ tool, action, ...arguments }`. `tool` is a manage tool's name without `kanbini_` (`manage_card`, `manage_list`, ...) or `delete` (with `what` in place of `action`); the arguments are that action's. |
+
+A create step can take `ref: "name"`; later steps pass `"$name"`
+wherever an id goes. Lists and labels made earlier in the batch can also
+be named by name.
+
+```json
+{"boardId":"Dice Inc","steps":[
+  {"tool":"manage_list","action":"create","name":"Sprint 4","ref":"s4"},
+  {"tool":"manage_card","action":"create","listId":"$s4","title":"Profile drags","labels":["Perf"],"ref":"prof"},
+  {"tool":"manage_card","action":"add_blocker","id":"$prof","blockerId":"#142"},
+  {"tool":"manage_card","action":"archive","id":"#97","archived":true},
+  {"tool":"delete","what":"label","id":"Old"}]}
+```
+
+Every step is checked (arguments, names, numbers) before anything
+changes; a step the app then refuses rolls the whole batch back. Either
+way the error starts with `Step N (tool action)`. Returns `{ changes,
+steps: [{ step, tool, action, id, ref? }] }`. Attachments can't be batched (they move
+files). Up to 500 underlying changes per batch (a card with labels and a
+checklist is several).
+
+### Colours
+Every tool that takes a colour accepts either a **palette name** -
+`red`, `orange`, `amber`, `yellow`, `lime`, `green`, `teal`, `cyan`,
+`sky`, `blue`, `indigo`, `purple`, `pink`, `rose` (case-insensitive) -
+or a raw CSS colour string (32 characters max). Names resolve to the
+exact swatch the app's colour pickers offer, so prefer them; a raw
+colour still works, and the picker shows it as an extra swatch.
 
 ---
 

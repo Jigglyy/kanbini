@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { zCopyButton } from './copy-buttons'
 
 // Read-side DTOs + the typed IPC contract, shared by main, preload, the
 // renderer, and (later) MCP. zod is the single source of truth: the
@@ -281,6 +282,9 @@ export const zCardView = z.object({
   comments: z.array(zCommentView),
   attachments: z.array(zAttachmentView),
   coverAttachmentId: z.string().nullable(),
+  /** One-click copy buttons (copy-buttons.ts), files buttons already
+   *  narrowed to the attachments the card still has. */
+  copyButtons: z.array(zCopyButton),
   activities: z.array(zActivityView),
   /** Cards this one waits on, oldest link first. The card counts as
    *  blocked while any of them is open (see `isBlockedBy`). */

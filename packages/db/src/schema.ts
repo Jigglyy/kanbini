@@ -174,6 +174,11 @@ export const card = sqliteTable(
     // (zCardRepeat); null = a one-off card. Completing a repeating card
     // creates the next one and moves this rule onto it (repeat.ts).
     repeat: text('repeat', { mode: 'json' }),
+    // Copy buttons (board card #11, migration 0018): JSON list of
+    // one-click buttons that put text, or some of the card's own
+    // attachments, on the clipboard (zCopyButtons). Set up by the AI,
+    // removable in the card detail; null = none. Content, so undoable.
+    copyButtons: text('copy_buttons', { mode: 'json' }),
     // Short #N people use to refer to a card, counted per board
     // (migrations 0016, 0017). Never reused on its board, kept for as
     // long as the card keeps its id and its board; a move to another

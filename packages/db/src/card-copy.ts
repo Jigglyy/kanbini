@@ -1,5 +1,5 @@
 import { asc, eq, inArray } from 'drizzle-orm'
-import { type Mutation, type MutationResult, newId } from '@kanbini/shared'
+import { type Mutation, type MutationResult, newId, remapCopyButtons } from '@kanbini/shared'
 import type { Db } from './client'
 import { cardArrivalKey, listBoardId, logActivity } from './crud'
 import {
@@ -125,7 +125,9 @@ export function copyCard(db: Db, m: CardCopy): MutationResult {
       completed: src.completed,
       priority: src.priority,
       collapsed: src.collapsed,
-      repeat: src.repeat
+      repeat: src.repeat,
+      // Files buttons point at the copies of the attachments.
+      copyButtons: remapCopyButtons(src.copyButtons, attachmentIds)
     })
     .run()
   if (labelIds.length > 0) {

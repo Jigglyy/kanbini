@@ -13,8 +13,8 @@ export const VIEWER_CHANNELS: ReadonlySet<string> = new Set([
 
 // The MCP tools a viewer's AI may use: the read-only ones.
 export const VIEWER_TOOLS: ReadonlySet<string> = new Set([
-  'kanbini_list_boards', 'kanbini_get_board', 'kanbini_get_card', 'kanbini_get_list_cards',
-  'kanbini_get_agenda', 'kanbini_search_cards', 'kanbini_list_archived'
+  'kanbini_list_boards', 'kanbini_get_board', 'kanbini_get_card', 'kanbini_get_agenda',
+  'kanbini_search_cards', 'kanbini_list_archived'
 ])
 
 export const VIEW_ONLY = 'You can only view this workspace. Ask its owner or a manager for edit access.'

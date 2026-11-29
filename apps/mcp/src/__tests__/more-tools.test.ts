@@ -79,32 +79,31 @@ const created = async (name: string, args: Record<string, unknown>) =>
   (await call<{ id: string }>(name, args)).id
 
 async function makeBoard(name: string, lists = ['Todo', 'Done'], titles = ['A', 'B']) {
-  const boardId = await created('kanbini_create_board', { name })
+  const boardId = await created('kanbini_manage_board', { action: 'create', name })
   const listIds: string[] = []
-  for (const l of lists) listIds.push(await created('kanbini_create_list', { boardId, name: l }))
+  for (const l of lists) listIds.push(await created('kanbini_manage_list', { action: 'create', boardId, name: l }))
   const cardIds: string[] = []
-  for (const t of titles) cardIds.push(await created('kanbini_create_card', { listId: listIds[0], title: t }))
+  for (const t of titles) cardIds.push(await created('kanbini_manage_card', { action: 'create', listId: listIds[0], title: t }))
   return { boardId, listIds, cardIds }
 }
 
 describe('tool registry', () => {
-  it('lists the new tools', async () => {
+  it('offers copy, comment edits, checklist edits and deletes as actions', async () => {
     const { tools } = await client.listTools()
-    const names = new Set(tools.map((t) => t.name))
-    for (const n of [
-      'kanbini_copy_card',
-      'kanbini_update_comment',
-      'kanbini_delete_comment',
-      'kanbini_rename_checklist',
-      'kanbini_delete_checklist',
-      'kanbini_update_checklist_item',
-      'kanbini_move_checklist_item',
-      'kanbini_delete_checklist_item',
-      'kanbini_delete_list',
-      'kanbini_delete_board'
-    ]) {
-      expect(names, n).toContain(n)
-    }
+    const actions = (name: string) =>
+      (tools.find((t) => t.name === name)!.inputSchema.properties as Record<string, { enum: string[] }>)
+        .action!.enum
+    expect(actions('kanbini_manage_card')).toContain('copy')
+    expect(actions('kanbini_manage_comment')).toEqual(['post', 'update'])
+    expect(actions('kanbini_manage_checklist')).toEqual([
+      'create',
+      'rename',
+      'add_item',
+      'update_item',
+      'move_item'
+    ])
+    expect(actions('kanbini_manage_list')).toContain('move')
+    expect(actions('kanbini_manage_board')).toContain('archive')
   })
 })
 
@@ -112,24 +111,24 @@ describe('card numbers in write tools', () => {
   it('a card can be named #N with its board', async () => {
     const { boardId, cardIds } = await makeBoard('Numbers')
     const { number } = await getCard(cardIds[1]!)
-    await call('kanbini_update_card', { id: `#${number}`, boardId, patch: { title: 'B, by number' } })
+    await call('kanbini_manage_card', { action: 'update', id: `#${number}`, boardId, patch: { title: 'B, by number' } })
     expect((await getCard(cardIds[1]!)).title).toBe('B, by number')
     // A bare number works too, and so do the other card tools.
-    await call('kanbini_post_comment', { cardId: String(number), boardId, body: 'hi' })
+    await call('kanbini_manage_comment', { action: 'post', cardId: String(number), boardId, body: 'hi' })
     expect((await getCard(cardIds[1]!)).comments.map((c) => c.body)).toEqual(['hi'])
   })
 
   it('a number without its board, or one not on it, is a clear error', async () => {
     const { boardId } = await makeBoard('Numbers 2')
-    expect(await callError('kanbini_delete_card', { id: '#1' })).toMatch(/boardId/)
-    expect(await callError('kanbini_delete_card', { id: '#999', boardId })).toMatch(/no card #999/)
+    expect(await callError('kanbini_delete', { what: 'card', id: '#1' })).toMatch(/boardId/)
+    expect(await callError('kanbini_delete', { what: 'card', id: '#999', boardId })).toMatch(/no card #999/)
   })
 
   it('move takes numbers for the card and its neighbours', async () => {
     const { boardId, listIds } = await makeBoard('Numbers 3', ['Todo'], ['A', 'B', 'C'])
     const view = await getBoard(boardId)
     const [a, , c] = view.lists[0]!.cards
-    await call('kanbini_move_card', { id: `#${c!.number}`, boardId, toListId: listIds[0], afterId: `#${a!.number}` })
+    await call('kanbini_manage_card', { action: 'move', id: `#${c!.number}`, boardId, toListId: listIds[0], afterId: `#${a!.number}` })
     expect((await getBoard(boardId)).lists[0]!.cards.map((x) => x.title)).toEqual(['C', 'A', 'B'])
   })
 
@@ -137,18 +136,19 @@ describe('card numbers in write tools', () => {
     const { boardId, cardIds } = await makeBoard('Numbers 4')
     const a = await getCard(cardIds[0]!)
     const b = await getCard(cardIds[1]!)
-    await call('kanbini_add_blocker', { cardId: `#${a.number}`, blockerId: `#${b.number}`, boardId })
+    await call('kanbini_manage_card', { action: 'add_blocker', id: `#${a.number}`, blockerId: `#${b.number}`, boardId })
     const blocked = await getCard(a.id)
     expect(blocked.blockedBy.map((r) => [r.cardId, r.number])).toEqual([[b.id, b.number]])
   })
 })
 
-describe('kanbini_copy_card', () => {
+describe('kanbini_manage_card copy', () => {
   it('copies right under the original with its checklist', async () => {
     const { boardId, listIds, cardIds } = await makeBoard('Copy')
-    const cl = await created('kanbini_create_checklist', { cardId: cardIds[0], name: 'Steps' })
-    await created('kanbini_add_checklist_item', { checklistId: cl, text: 'one' })
-    const res = await call<{ id: string }>('kanbini_copy_card', {
+    const cl = await created('kanbini_manage_checklist', { action: 'create', cardId: cardIds[0], name: 'Steps' })
+    await created('kanbini_manage_checklist', { action: 'add_item', checklistId: cl, text: 'one' })
+    const res = await call<{ id: string }>('kanbini_manage_card', {
+      action: 'copy',
       id: cardIds[0],
       toListId: listIds[0],
       beforeId: cardIds[0]
@@ -162,9 +162,10 @@ describe('kanbini_copy_card', () => {
   it('copies to another board with a new title, bringing labels by name', async () => {
     const from = await makeBoard('Copy from')
     const to = await makeBoard('Copy to', ['Inbox'], [])
-    const label = await created('kanbini_create_label', { boardId: from.boardId, name: 'Bug', color: 'red' })
-    await call('kanbini_set_card_labels', { id: from.cardIds[0], labelIds: [label] })
-    const res = await call<{ id: string; boardId: string }>('kanbini_copy_card', {
+    const label = await created('kanbini_manage_label', { action: 'create', boardId: from.boardId, name: 'Bug', color: 'red' })
+    await call('kanbini_manage_card', { action: 'set_labels', id: from.cardIds[0], labelIds: [label] })
+    const res = await call<{ id: string; boardId: string }>('kanbini_manage_card', {
+      action: 'copy',
       id: from.cardIds[0],
       toListId: to.listIds[0],
       title: 'A (copy)'
@@ -181,46 +182,46 @@ describe('kanbini_copy_card', () => {
 describe('comments, checklists and items', () => {
   it('edits and deletes a comment', async () => {
     const { cardIds } = await makeBoard('Comments', ['Todo'], ['A'])
-    const id = await created('kanbini_post_comment', { cardId: cardIds[0], body: 'first' })
-    await call('kanbini_update_comment', { id, body: 'edited' })
+    const id = await created('kanbini_manage_comment', { action: 'post', cardId: cardIds[0], body: 'first' })
+    await call('kanbini_manage_comment', { action: 'update', id, body: 'edited' })
     expect((await getCard(cardIds[0]!)).comments.map((c) => c.body)).toEqual(['edited'])
-    await call('kanbini_delete_comment', { id })
+    await call('kanbini_delete', { what: 'comment', id })
     expect((await getCard(cardIds[0]!)).comments).toEqual([])
   })
 
   it('renames and deletes a checklist', async () => {
     const { cardIds } = await makeBoard('Checklists', ['Todo'], ['A'])
-    const id = await created('kanbini_create_checklist', { cardId: cardIds[0], name: 'Old' })
-    await call('kanbini_rename_checklist', { id, name: 'New' })
+    const id = await created('kanbini_manage_checklist', { action: 'create', cardId: cardIds[0], name: 'Old' })
+    await call('kanbini_manage_checklist', { action: 'rename', id, name: 'New' })
     expect((await getCard(cardIds[0]!)).checklists.map((c) => c.name)).toEqual(['New'])
-    await call('kanbini_delete_checklist', { id })
+    await call('kanbini_delete', { what: 'checklist', id })
     expect((await getCard(cardIds[0]!)).checklists).toEqual([])
   })
 
   it('edits, moves and deletes checklist items', async () => {
     const { cardIds } = await makeBoard('Items', ['Todo'], ['A', 'B'])
-    const cl = await created('kanbini_create_checklist', { cardId: cardIds[0], name: 'Steps' })
-    const one = await created('kanbini_add_checklist_item', { checklistId: cl, text: 'one' })
-    const two = await created('kanbini_add_checklist_item', { checklistId: cl, text: 'two' })
-    await call('kanbini_update_checklist_item', { id: one, text: 'one, reworded', completed: true })
+    const cl = await created('kanbini_manage_checklist', { action: 'create', cardId: cardIds[0], name: 'Steps' })
+    const one = await created('kanbini_manage_checklist', { action: 'add_item', checklistId: cl, text: 'one' })
+    const two = await created('kanbini_manage_checklist', { action: 'add_item', checklistId: cl, text: 'two' })
+    await call('kanbini_manage_checklist', { action: 'update_item', id: one, text: 'one, reworded', completed: true })
     let items = (await getCard(cardIds[0]!)).checklists[0]!.items
     expect(items.map((i) => [i.text, i.completed])).toEqual([
       ['one, reworded', true],
       ['two', false]
     ])
-    expect(await callError('kanbini_update_checklist_item', { id: two })).toMatch(/text.*completed/)
+    expect(await callError('kanbini_manage_checklist', { action: 'update_item', id: two })).toMatch(/text.*completed/)
 
     // Reorder within the checklist: two above one.
-    await call('kanbini_move_checklist_item', { id: two, toChecklistId: cl, afterId: one })
+    await call('kanbini_manage_checklist', { action: 'move_item', id: two, toChecklistId: cl, afterId: one })
     items = (await getCard(cardIds[0]!)).checklists[0]!.items
     expect(items.map((i) => i.text)).toEqual(['two', 'one, reworded'])
 
     // To another card's checklist.
-    const other = await created('kanbini_create_checklist', { cardId: cardIds[1], name: 'Other' })
-    await call('kanbini_move_checklist_item', { id: two, toChecklistId: other })
+    const other = await created('kanbini_manage_checklist', { action: 'create', cardId: cardIds[1], name: 'Other' })
+    await call('kanbini_manage_checklist', { action: 'move_item', id: two, toChecklistId: other })
     expect((await getCard(cardIds[1]!)).checklists[0]!.items.map((i) => i.text)).toEqual(['two'])
 
-    await call('kanbini_delete_checklist_item', { id: one })
+    await call('kanbini_delete', { what: 'checklist_item', id: one })
     expect((await getCard(cardIds[0]!)).checklists[0]!.items).toEqual([])
   })
 })
@@ -228,14 +229,14 @@ describe('comments, checklists and items', () => {
 describe('deleting lists and boards', () => {
   it('deletes a list with its cards', async () => {
     const { boardId, listIds, cardIds } = await makeBoard('Lists')
-    await call('kanbini_delete_list', { id: listIds[0] })
+    await call('kanbini_delete', { what: 'list', id: listIds[0] })
     expect((await getBoard(boardId)).lists.map((l) => l.name)).toEqual(['Done'])
     expect(await getCard(cardIds[0]!)).toBeNull()
   })
 
   it('deletes a board', async () => {
     const { boardId } = await makeBoard('Doomed')
-    await call('kanbini_delete_board', { id: boardId })
+    await call('kanbini_delete', { what: 'board', id: boardId })
     const boards = await call<Array<{ id: string }>>('kanbini_list_boards', {})
     expect(boards.map((b) => b.id)).not.toContain(boardId)
   })
@@ -246,7 +247,9 @@ describe('agenda rows carry the card number', () => {
     const { cardIds } = await makeBoard('Agenda', ['Todo'], ['Due soon'])
     const today = new Date()
     today.setHours(12, 0, 0, 0)
-    await call('kanbini_update_card', { id: cardIds[0], patch: { dueAt: today.getTime() } })
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const due = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+    await call('kanbini_manage_card', { action: 'update', id: cardIds[0], patch: { due } })
     const agenda = await call<{ today: Array<{ cardId: string; number: number }> }>('kanbini_get_agenda', {})
     const row = agenda.today.find((r) => r.cardId === cardIds[0])
     expect(row?.number).toBe((await getCard(cardIds[0]!)).number)

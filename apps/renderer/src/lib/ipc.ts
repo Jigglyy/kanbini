@@ -5,6 +5,8 @@ import type {
   AgendaView,
   AppInfo,
   AttachmentOpenResult,
+  CopyButton,
+  CopyButtonResult,
   AttachmentView,
   BoardBackground,
   BoardExportRequest,
@@ -127,6 +129,10 @@ export const ipc = {
     guarded(() => bridge().attachmentAddFiles(cardId, files)),
   /** Open an attachment in the OS's default app (a read: not guarded). */
   attachmentOpen: (id: string): Promise<AttachmentOpenResult> => bridge().attachmentOpen(id),
+  /** Copy what a card's copy button holds. Not a write, so it works on a
+   *  locked board too. */
+  copyButton: (cardId: string, button: CopyButton): Promise<CopyButtonResult> =>
+    bridge().cardCopyButton({ cardId, buttonId: button.id }, button),
   linkPreviewCreate: (req: LinkPreviewRequest): Promise<LinkPreviewResult> =>
     guarded(() => bridge().linkPreviewCreate(req)),
   exportNow: (): Promise<ExportSummary> => bridge().exportNow(),
