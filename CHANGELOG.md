@@ -9,6 +9,24 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.20.1] - 2026-12-09
+
+### Security
+
+- **Updated the libraries Kanbini is built on to their latest fixed
+  versions.** This patches publicly known security issues, including:
+  - Electron, the engine the app runs on, moves to 41.10.7, which fixes
+    several sandbox and cross-origin problems.
+  - A malicious website can no longer crash Kanbini through a link
+    preview (link previews are off unless you turn them on).
+  - The card editor gets a fix for pasted content that could inject
+    code, and very long crafted text in a card or an imported board no
+    longer slows the app to a crawl.
+- **Web edition:** one request to the MCP endpoint is now capped at
+  16 MB, the same as the desktop app accepts, so a single huge request
+  can't use up the server's memory. AI clients can still attach files
+  as large as before.
+
 ## [0.20.0] - 2026-11-29
 
 ### Added
