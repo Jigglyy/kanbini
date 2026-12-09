@@ -20,13 +20,13 @@
   },
   "dependencies": {
     "@kanbini/shared": "workspace:*",
-    "better-sqlite3": "^12.10.0",
-    "drizzle-orm": "^0.45.2",
-    "fflate": "^0.8.3"
+    "better-sqlite3": "^12.11.1",
+    "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
-    "drizzle-kit": "^0.31.10",
-    "vitest": "^3.2.0"
+    "drizzle-kit": "^0.31.11",
+    "vitest": "^3.2.7"
   }
 }

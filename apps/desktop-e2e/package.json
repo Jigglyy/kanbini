@@ -13,8 +13,8 @@
   },
   "devDependencies": {
     "@kanbini/shared": "workspace:*",
-    "@playwright/test": "^1.49.1",
-    "@types/node": "^25.9.0",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^25.9.12",
     "typescript": "^5.9.3"
   }
 }

@@ -359,7 +359,10 @@ file links itself, so that would mean editing upstream files.
 **Decision.** 100 MB per uploaded file and 5 MB per other API call
 (`limits.ts`). The gateway refuses a request that declares a bigger body
 before forwarding it. The app counts the bytes of bodies that don't declare
-a size.
+a size. An MCP message may be up to 16 MB (`MAX_MCP`), the same as the
+app's control channel, so an AI can attach the same files here as on the
+desktop app; the MCP SDK refuses anything bigger itself (its own default
+is 4 MB).
 
 **Why.** Cloudflare already caps uploads at 100 MB, but the LAN address
 doesn't. Without a limit, one account could fill the disk, and a full disk

@@ -7,6 +7,7 @@ import { join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import * as shim from './electron-shim'
+import { MAX_MCP } from './limits'
 import { rewriteForBrowser, WEB_SWAPS } from './swaps'
 
 const repo = resolve(__dirname, '../..')
@@ -87,6 +88,21 @@ describe('electron-shim', () => {
       }).map((m) => `${u.path}: ${m}`)
     )
     expect(missing).toEqual([])
+  })
+})
+
+describe('MCP request size', () => {
+  // The MCP SDK refuses bodies over its own default (4 MB since 1.32) unless
+  // told otherwise. An AI's attachment rides in one MCP message as base64,
+  // so the web route must take as much as the app's control channel does,
+  // or files that work on the desktop app are refused here.
+  it('the gateway takes MCP messages as big as the control channel accepts', () => {
+    const channel = readFileSync(join(repo, 'apps/desktop/src/main/control-channel.ts'), 'utf8')
+    const mb = /const MAX_BODY_BYTES = (\d+) \* 1024 \* 1024/.exec(channel)?.[1]
+    expect(mb, 'MAX_BODY_BYTES in control-channel.ts').toBeDefined()
+    expect(MAX_MCP).toBeGreaterThanOrEqual(Number(mb) * 1024 * 1024)
+    const gateway = readFileSync(join(repo, 'apps/web/gateway.ts'), 'utf8')
+    expect(gateway).toContain('maxRequestBodySize: MAX_MCP')
   })
 })
 

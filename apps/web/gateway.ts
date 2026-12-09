@@ -56,7 +56,7 @@ import {
   type Workspace
 } from './accounts'
 import { crossSite, VIEW_ONLY, VIEWER_CHANNELS, VIEWER_TOOLS } from './access'
-import { limitFor } from './limits'
+import { limitFor, MAX_MCP } from './limits'
 import * as pages from './pages'
 
 const port = Number(process.env['PORT'] ?? 8080)
@@ -355,6 +355,7 @@ async function mcp(req: IncomingMessage, res: ServerResponse, spaceId: string): 
   const http: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
     enableJsonResponse: true, // plain JSON replies pass proxies more easily than event streams
+    maxRequestBodySize: MAX_MCP, // room for an attachment sent as base64 (see limits.ts)
     onsessioninitialized: (id) => void mcpSessions.set(id, { userId: user.id, spaceId: space.id, http, lastSeen: Date.now() })
   })
   let ended = false

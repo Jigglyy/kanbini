@@ -6,6 +6,10 @@
 // has no such limit.
 export const MAX_UPLOAD = 100 * 1024 * 1024 // a file (an attachment, an import)
 export const MAX_JSON = 5 * 1024 * 1024 // any other API call
+// One MCP message. An AI's attachment rides in it as base64, and the app's
+// control channel takes up to 16 MB, so the same here (the MCP SDK's own
+// default is 4 MB).
+export const MAX_MCP = 16 * 1024 * 1024
 
 /** The limit for a request to the app's /api/ routes. */
 export const limitFor = (headers: { [name: string]: unknown }) =>
