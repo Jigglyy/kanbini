@@ -11,32 +11,83 @@
   <img src="docs/screenshots/board.png" alt="A Kanbini board with colour-coded lists and labelled cards showing priorities, due dates, card numbers, a cover image, a checklist, a repeating card, and a card waiting on another" width="900">
 </p>
 
-Kanbini is a Trello-style kanban app built for one person and their AI.
-Your boards live in a local SQLite file and export to plain Markdown +
-JSON, so you own your data outright. A built-in **local MCP server** lets
-any AI that speaks MCP - Claude, ChatGPT, Cursor, or your own agent -
-read and rearrange your board while you watch the cards move in real time.
-
-The pitch is simple: your tasks shouldn't need an internet connection, a
-login, or a monthly fee just to exist. Kanbini keeps your whole board in
-a local file you fully own, runs as a fast native app, and - when you
-want a hand - lets an AI pull up a chair and move the cards in real time
-while you watch.
+Kanbini is a free, open-source, Trello-style kanban app for one person
+and their AI. Your boards live in a file on your own computer, export to
+plain Markdown + JSON, and need no internet, login or subscription. When
+you want a hand, any AI that speaks MCP (Claude, ChatGPT, Cursor, your
+own agent) can read and rearrange your boards while you watch the cards
+move.
 
 The name mashes **kanban** with **konbini**, the Japanese corner store
 that never closes: a board that's yours, local, and always on.
 
-## Why Kanbini
+## Let your AI work the board
 
-- **Offline by default.** No accounts, no network, no telemetry. The only
-  things that ever leave your machine are the ones you explicitly turn on
-  - link previews and one-way Obsidian export - both off by default.
-- **You own your data.** Everything is a local SQLite file with
-  first-class, lossless plain-text export (Markdown + JSON), verified
-  byte-identical by a round-trip test.
-- **AI-native.** A token-gated local MCP server exposes read/write tools;
-  the AI's edits stream into the live UI as it works.
-- **Free and open source** under the [MIT license](LICENSE).
+Ask your AI things like "what's overdue?", "turn this plan into cards on
+my Launch board" or "write up what we did today as a finished card". Its
+changes show up on the open board as it works, every card it touched
+glows, and one Ctrl+Z takes back its whole run.
+
+1. Open **Settings → AI integration** in Kanbini.
+2. Copy the snippet there into your AI client's MCP config. The same
+   snippet works for Claude Desktop, Claude Code, ChatGPT desktop, Cursor
+   and anything else that speaks MCP.
+3. Ask away. With Kanbini closed, the AI can still read the copy saved
+   when you last quit.
+
+The AI gets 15 tools for cards, lists, boards, labels, checklists,
+comments, attachments, search and the agenda. It can name a card by its
+title or `#number`, so most changes take a single call.
+
+- **Claude Code plugin:** `/plugin marketplace add Jigglyy/kanbini`, then
+  `/plugin install kanbini@kanbini`. Nothing to configure, and it adds
+  `/kanbini:agenda`, `/kanbini:new-card` and `/kanbini:log`.
+- **Not using MCP?** The same connection is a plain local HTTP API for
+  scripts and automation.
+
+It only listens on your own machine and needs a token. Everything else is
+in [`docs/MCP.md`](docs/MCP.md).
+
+## Features
+
+**Boards and cards**
+- Drag-and-drop lists and cards, colour-coded lists, labels, priorities,
+  due dates, and swimlanes grouped by priority.
+- Rich cards: a description editor that saves Markdown, checklists,
+  comments, attachments (drop or paste files in; images and videos open
+  in a viewer), covers, card numbers and an activity log.
+- Select several cards with Ctrl/Cmd-click or Shift-click, then change,
+  move or drag them all at once. Move or copy cards to any board.
+- Repeating cards, and "waiting on" links that mark a card blocked until
+  another is done, even one on a different board.
+- Copy buttons: your AI can put one-click buttons on a card that copy a
+  caption, a prompt or the card's images, ready to paste.
+
+**Staying on top of things**
+- An agenda on the home screen: overdue, due today, coming up and
+  recently completed, across every board.
+- Ctrl/Cmd+F search across every board.
+- Long lists stay readable: each list scrolls on its own, cards can go
+  compact, long lists shorten to their first 20 cards, and completed
+  cards can be hidden.
+- Undo and redo for everything, deletes included.
+- An Archived view per board, and a lock that stops a board being edited
+  by accident.
+
+**Your data**
+- Everything in one local SQLite file, with a lossless plain-text export
+  (Markdown + JSON) and Backup / Restore in Settings.
+- Daily backups (the last 7 days), plus a safety copy before any restore.
+- Export a board to a `.kanbini` file and import it on any Kanbini.
+- Import boards from Trello.
+
+**Make it yours**
+- Light and dark themes, board backgrounds (colour, gradient or image)
+  and zoom.
+- Customizable keyboard shortcuts, and templates for boards and lists.
+- Keep it running in the system tray (Windows and Linux).
+- Optional, off by default: link previews and a one-way push to an
+  Obsidian vault.
 
 ## Screenshots
 
@@ -50,197 +101,66 @@ that never closes: a board that's yours, local, and always on.
 | **Swimlanes - group by priority** | **Light theme** |
 | [![Swimlanes](docs/screenshots/swimlanes.png)](docs/screenshots/swimlanes.png) | [![The board in the light theme](docs/screenshots/board-light.png)](docs/screenshots/board-light.png) |
 
-## Features
-
-- **Boards, lists, cards** with drag-and-drop (live cross-list reorder),
-  labels, due dates, priorities, per-list colours, and swimlanes (group
-  by priority).
-- **Card depth** - WYSIWYG description (saved as Markdown), checklists,
-  comments, local attachments (paste an image straight in), cover images,
-  and a per-card activity log. Cards with a description show a small marker
-  in the list.
-- **Long boards stay readable** - each list scrolls on its own, a card
-  can be collapsed to a one-line summary (or a whole list set to compact),
-  and a list can show just its first 10 / 20 / 50 cards with a "Show more"
-  button.
-- **Multi-select** - Ctrl/Cmd-click cards (or Shift-click for a range) to
-  pick several at once, then complete, set priority, re-label, move, or
-  delete them in bulk from a floating action bar (or a right-click menu) -
-  and drag the whole group between lists.
-- **Local MCP server** - a token-gated 127.0.0.1 control channel + stdio
-  server (`@kanbini/mcp`) with 15 read/write tools: cards, lists, boards,
-  labels, comments, checklists, attachments, archiving, list settings
-  (card limit, sort, colour, compact cards, how many to show), "waiting
-  on" links, search, and a cross-board agenda.
-  Edits stream into the open UI live. See [`docs/MCP.md`](docs/MCP.md).
-- **Claude Code plugin** - `/plugin marketplace add Jigglyy/kanbini`,
-  then `/plugin install kanbini@kanbini`. Adds `/kanbini:agenda`,
-  `/kanbini:new-card`, and `/kanbini:log` (write up this session's work
-  as a finished card), and needs no token or path: it finds the Kanbini
-  app you installed. See [`plugins/kanbini`](plugins/kanbini/README.md).
-- **Scriptable HTTP API** - the same token-gated 127.0.0.1 control channel
-  is also a plain local HTTP API (REST routes for reads + writes, plus a
-  batch endpoint that lands as one undo step) for non-MCP tools, scripts,
-  and automation. Loopback only. See [`docs/MCP.md`](docs/MCP.md).
-- **Own your data** - lossless plain-text export/import (`kanbini.json` +
-  `cards/*.md` + attachment files); Backup + Restore live in Settings.
-- **Daily backups** - a copy of everything once a day, the last 7 days
-  kept, restorable in one click from Settings (and a copy of the current
-  state is kept before any restore).
-- **Move or copy cards between boards** - labels follow by name.
-- **Export a board to a file** (`.kanbini`), with or without its cards, and
-  import it as a new board on any Kanbini.
-- **Cross-board search** via a Ctrl/Cmd+F command palette.
-- **Repeating cards** - make a card repeat daily, weekly, monthly, yearly,
-  or every N of those. Completing it adds the next one with its due date
-  moved on, labels and checklist carried over (unticked).
-- **Waiting on** - mark that a card can't start until another is done,
-  even one on a different board. The card shows "Blocked" until then.
-- **Agenda** on the home screen - what's overdue, due today, coming up
-  this week, and recently completed, across every board. Tick a card off
-  right there, or click it to jump to the card.
-- **Templates** for boards and lists.
-- **Undo / redo** with full snapshot restore on delete. One Ctrl+Z takes
-  back everything an AI just changed on a board.
-- **Customizable keyboard shortcuts.**
-- **Runs in the tray** if you like - closing the window can keep Kanbini
-  (and your AI tools' connection to it) running, with your recent boards
-  one click away.
-- **Board backgrounds** (colour / gradient / image) and continuous zoom.
-- **Trello import** - bring an exported Trello board JSON in as a new board
-  (boards home > Import board).
-- **Opt-in integrations** (off by default): link previews and one-way
-  push to an Obsidian vault.
-
 ## Install
 
-**Windows:** the [Releases](https://github.com/Jigglyy/kanbini/releases)
-page has three downloads (the "Source code" ones are for developers).
-All three use the same boards, in `%APPDATA%\Kanbini`.
+Download the latest version from
+[Releases](https://github.com/Jigglyy/kanbini/releases). Each release
+lists which file to pick.
 
-- **`Kanbini.Setup.X.Y.Z.exe`** installs Kanbini for your user (no admin
-  rights needed) with a Start menu entry and an uninstaller. To update,
-  run the newer installer.
-- **`Kanbini-X.Y.Z-win-x64-portable.zip`** is the portable folder:
-  extract it anywhere and run `Kanbini.exe` inside. Nothing is installed
-  and nothing goes in the registry. To update, replace the folder.
-- **`Kanbini-X.Y.Z-win-x64-portable-single-file.exe`** is the same
-  portable app as one file: just run it. It unpacks itself into a
-  temporary folder each time (so it takes a few seconds longer to open)
-  and cleans that up when you close it. Connecting an AI to it needs
-  Node.js installed.
+- **Windows:** the installer (no admin rights needed) or one of the
+  portable versions. Builds are unsigned, so SmartScreen warns the first
+  time: click "More info", then "Run anyway".
+- **macOS:** the universal `.dmg` (Apple Silicon and Intel). The app
+  isn't notarized, so the first launch is blocked: click "Done", then
+  System Settings → Privacy & Security → "Open Anyway". You only do this
+  once.
+- **Linux (x64):** the `.deb` for Debian and Ubuntu, or the AppImage for
+  any distro (needs `libfuse2`; on Ubuntu 24.04 and newer, start it with
+  `--no-sandbox` or use the `.deb`).
 
-Builds are unsigned, so Windows SmartScreen warns on the first run
-("More info", then "Run anyway").
-
-**macOS:** download **`Kanbini-X.Y.Z-mac-universal.dmg`** (one app for
-both Apple Silicon and Intel Macs), open it and drag Kanbini into
-Applications. The app isn't notarized by Apple, so the first launch is
-blocked with "Apple could not verify..." Click "Done", then go to
-System Settings → Privacy & Security, scroll down and click "Open
-Anyway". You only do this once. Boards live in
-`~/Library/Application Support/Kanbini`.
-
-**Linux** (x64): two downloads, both using the same boards in
-`~/.config/Kanbini`.
-
-- **`Kanbini-X.Y.Z-linux-amd64.deb`** for Debian and Ubuntu:
-  `sudo apt install ./Kanbini-X.Y.Z-linux-amd64.deb`. The best pick on
-  Ubuntu 24.04 and newer, because it sets up the browser sandbox that
-  release needs.
-- **`Kanbini-X.Y.Z-linux-x86_64.AppImage`** for any distro: `chmod +x`
-  it and run it. Needs FUSE 2 (`libfuse2`). On Ubuntu 24.04 and newer,
-  run it with `--no-sandbox` (or use the `.deb`). Connecting an AI to it
-  needs Node.js installed.
-
-Or run it from source:
-
-```sh
-pnpm install
-pnpm --filter @kanbini/desktop dev
-```
-
-It opens on a seeded sample board. After a fresh clone or any Electron
-version bump, run the native rebuild once:
-
-```sh
-pnpm --filter @kanbini/desktop rebuild:native
-```
-
-To build it yourself, see [`docs/PACKAGING.md`](docs/PACKAGING.md).
-Each platform builds on its own OS (Windows on Windows, the `.dmg` on a
-Mac, the AppImage + `.deb` on Linux or WSL2); the release workflow does
-all three on GitHub Actions and boots each packaged app before
-publishing. Windows is the platform used day to day; the macOS and Linux
-builds are newer, so please [open an
-issue](https://github.com/Jigglyy/kanbini/issues) if something's off
-there.
+Windows is the platform used day to day. The macOS and Linux builds are
+newer, so please [open an issue](https://github.com/Jigglyy/kanbini/issues)
+if something's off there.
 
 ### Web edition (Docker)
 
 To share boards with other people, run the **web edition**: the same app
-in a browser, served from a Docker container on a machine you control (a
-home server or NAS). It adds accounts, optional 2FA, and shared
-workspaces with viewer / editor / manager roles, and AI tools connect to
-it over HTTPS. It's separate from the desktop app, which stays offline
-and single-user. Setup, sign-in, workspaces and running it behind a
-reverse proxy are in [`apps/web/README.md`](apps/web/README.md).
+in a browser, served from a Docker container on a machine you control,
+with accounts, optional 2FA and shared workspaces. It's separate from the
+desktop app, which stays offline and single-user. See
+[`apps/web/README.md`](apps/web/README.md).
 
-## Wire up an AI
-
-The MCP server speaks the standard Model Context Protocol, so **any
-MCP-capable client** can drive your board while it's open. Claude Desktop
-and Claude Code are what we test against, but ChatGPT desktop, Cursor, or
-your own agent work the same way - one config shape covers them all. The
-snippet + token live in the app under **Settings → AI integration**;
-details in [`docs/MCP.md`](docs/MCP.md).
-
-## Develop
+## Build from source and contribute
 
 ```sh
-pnpm verify   # typecheck + unit tests + launch smoke (~20 s)
-pnpm e2e      # Playwright end-to-end suite against the real Electron app
+pnpm install
+pnpm --filter @kanbini/desktop rebuild:native   # once after cloning
+pnpm --filter @kanbini/desktop dev              # opens on a sample board
 ```
 
-Exercise the MCP surface end-to-end (desktop app must be running):
-
-```sh
-pnpm --filter @kanbini/mcp run build         # one-time / after MCP changes
-pnpm --filter @kanbini/mcp run smoke         # read-tool check
-pnpm --filter @kanbini/mcp run smoke:write   # create → update → comment → checklist → delete
-```
-
-Prove the export/import round-trip is lossless (no live app needed):
-
-```sh
-pnpm --filter @kanbini/desktop run test:roundtrip
-```
-
-## Layout
+`pnpm verify` runs the typecheck, unit tests and a launch smoke (about
+20 s); `pnpm e2e` runs the Playwright suite against the real app.
 
 ```
 /apps
-  /desktop      Electron main + hardened preload + control channel
-  /renderer     React + Vite + Tailwind v4 + ShadCN
-  /mcp          @kanbini/mcp - stdio MCP server
-  /desktop-e2e  Playwright end-to-end suite
-  /web          web edition: the app in a browser, for Docker
+  /desktop      Electron main process, preload and the AI connection
+  /renderer     React UI
+  /mcp          the MCP server
+  /desktop-e2e  Playwright end-to-end tests
+  /web          the web edition
 /packages
-  /shared       zod schemas, channel names, id/order utils
-  /db           Drizzle schema + migrations + data access
-/docs           DESIGN.md, MCP.md, PACKAGING.md
+  /shared       schemas and helpers used everywhere
+  /db           database schema, migrations and data access
+/plugins        the Claude Code plugin
 ```
 
-- Design & architecture → [`docs/DESIGN.md`](docs/DESIGN.md)
-- MCP integration → [`docs/MCP.md`](docs/MCP.md)
-- Packaging → [`docs/PACKAGING.md`](docs/PACKAGING.md)
+More in [`docs/DESIGN.md`](docs/DESIGN.md) (architecture),
+[`docs/MCP.md`](docs/MCP.md) and [`docs/PACKAGING.md`](docs/PACKAGING.md)
+(building the installers).
 
-## Contributing
-
-Issues and pull requests are welcome. `pnpm verify` should be green before
-you push. New features in `@kanbini/shared`, `@kanbini/db`, or
-`@kanbini/renderer` should land with tests in the same change; bug fixes
-should come with a regression test.
+Issues and pull requests are welcome. Please have `pnpm verify` green
+before you push, add tests with new features, and add a regression test
+with bug fixes.
 
 ## License
 
