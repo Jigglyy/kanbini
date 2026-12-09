@@ -13,14 +13,13 @@
     "db:generate": "drizzle-kit generate",
     "db:check": "node --disable-warning=ExperimentalWarning scripts/check-migration.mjs",
     "typecheck": "tsc --noEmit",
-    "pretest": "node scripts/ensure-node-abi.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
     "@kanbini/shared": "workspace:*",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.4"
   },

@@ -1,39 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { decodeFileNameW, parseFileDropList, pastedFilePaths } from '../clipboard-files'
-
-const utf16 = (s: string): Uint8Array => {
-  const out = new Uint8Array(s.length * 2)
-  for (let i = 0; i < s.length; i++) {
-    out[i * 2] = s.charCodeAt(i) & 0xff
-    out[i * 2 + 1] = s.charCodeAt(i) >> 8
-  }
-  return out
-}
+import { fileUrisInUriList } from '../clipboard-files'
 
 describe('clipboard file paste', () => {
-  it('decodes the FileNameW buffer up to its NUL', () => {
-    expect(decodeFileNameW(utf16('C:\Pics\cat.gif\0\0'))).toBe('C:\Pics\cat.gif')
-    expect(decodeFileNameW(utf16('C:\Ünïcode\ä.png\0'))).toBe('C:\Ünïcode\ä.png')
-    expect(decodeFileNameW(new Uint8Array())).toBeNull()
-    expect(decodeFileNameW(utf16('\0\0'))).toBeNull()
+  it('lists every copied file, in clipboard order', () => {
+    // What Electron 45 reports for two files copied in Explorer.
+    expect(
+      fileUrisInUriList('file:///C:/Pics/cat.gif\r\nfile:///C:/Docs/b%20c.pdf')
+    ).toEqual(['file:///C:/Pics/cat.gif', 'file:///C:/Docs/b%20c.pdf'])
   })
 
-  it('parses the PowerShell file list', () => {
-    expect(parseFileDropList('\uFEFFC:\a.gif\r\nC:\b c.pdf\r\n\r\n')).toEqual([
-      'C:\a.gif',
-      'C:\b c.pdf'
-    ])
-    expect(parseFileDropList('')).toEqual([])
+  it('skips comments, blank lines and anything that is not a file', () => {
+    expect(
+      fileUrisInUriList(
+        '# copied by some app\r\n\r\nhttps://example.com/x.png\r\nfile:///C:/a.txt\r\n\r\n'
+      )
+    ).toEqual(['file:///C:/a.txt'])
+    expect(fileUrisInUriList('FILE:///C:/upper.txt\n')).toEqual(['FILE:///C:/upper.txt'])
   })
 
-  it('uses the full list only when it matches the first file', () => {
-    expect(pastedFilePaths('C:\a.gif', ['C:\a.gif', 'C:\b.pdf'])).toEqual([
-      'C:\a.gif',
-      'C:\b.pdf'
-    ])
-    // PowerShell failed, or the clipboard changed in between.
-    expect(pastedFilePaths('C:\a.gif', [])).toEqual(['C:\a.gif'])
-    expect(pastedFilePaths('C:\a.gif', ['C:\other.txt'])).toEqual(['C:\a.gif'])
-    expect(pastedFilePaths(null, ['C:\a.gif'])).toEqual([])
+  it('returns nothing for an empty or file-less list', () => {
+    expect(fileUrisInUriList('')).toEqual([])
+    expect(fileUrisInUriList('https://example.com')).toEqual([])
   })
 })

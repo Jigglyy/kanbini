@@ -30,10 +30,14 @@ Both scripts run `apps/desktop/scripts/prepackage.mjs` first, which:
 1. Builds the MCP stdio bundle (`apps/mcp/dist/index.js`) - gets
    copied to `<resources>/mcp/` so Settings → MCP can point users at
    a real bundle path instead of a placeholder.
-2. Ensures `better-sqlite3` is compiled for the Electron 41 ABI (the
-   dev `predev` hook does this too; tests flip it to the Node ABI and
-   back, so the pre-flight re-flip is a safety net).
+2. Checks the Drizzle migrations folder is there.
 3. Builds main + preload + renderer via electron-vite.
+
+Nothing native is rebuilt: `better-sqlite3` (13+) is a Node-API addon
+that ships one prebuilt binary per platform inside its npm package, and
+that binary loads under Electron and Node alike. `electron-builder.yml`
+sets `npmRebuild: false`, and each platform's package keeps only its own
+binaries (`prebuilds/<platform>-<arch>.node`).
 
 After that, `electron-builder` reads `apps/desktop/electron-builder.yml`
 to wrap the Windows app as an NSIS installer and zip it as the portable
@@ -114,20 +118,20 @@ work:
 ### Steps (native Linux or WSL2)
 
 ```bash
-# 1. Build toolchain for the native module (Debian/Ubuntu shown).
-sudo apt-get install -y build-essential python3
+# 1. Python for node-gyp (Debian/Ubuntu shown). better-sqlite3's install
+#    runs node-gyp, which only compiles when the package has no prebuilt
+#    binary for the host; x64 Linux has one.
+sudo apt-get install -y python3
 
-# 2. Install deps + put better-sqlite3 on the Electron 41 ABI.
+# 2. Install deps.
 pnpm install
-pnpm --filter @kanbini/desktop run rebuild:native
 
 # 3. Verify the bundle loads. A headless host has no display, so wrap
 #    the launch-smoke (and e2e) in a virtual one.
 xvfb-run -a pnpm verify
 
-# 4. Package the AppImage + .deb (the ABI probe spawns Electron, so a
-#    headless host needs the virtual display here too).
-xvfb-run -a pnpm --filter @kanbini/desktop run package
+# 4. Package the AppImage + .deb.
+pnpm --filter @kanbini/desktop run package
 # Output: apps/desktop/release/Kanbini-X.Y.Z-linux-x86_64.AppImage
 #         apps/desktop/release/Kanbini-X.Y.Z-linux-amd64.deb
 #         apps/desktop/release/linux-unpacked/ (what both are made from)
@@ -142,13 +146,8 @@ user-namespace block described above; either run them with
 `--no-sandbox` or, on a throwaway host, `sudo sysctl -w
 kernel.apparmor_restrict_unprivileged_userns=0` (what CI does).
 
-`prepackage.mjs` runs the same MCP-build + ABI-rebuild + electron-vite
-steps it does on Windows. `ensure-electron-abi.mjs` probes whether the
-binding loads under Electron and, if not, runs `electron-rebuild` to put
-`better-sqlite3` on the Electron 41 ABI - downloading a prebuilt when one
-exists for your platform, compiling from source otherwise (which is why
-step 1 installs a toolchain). So step 2 is usually a fast no-op after the
-first run.
+`prepackage.mjs` runs the same MCP-build + electron-vite steps it does
+on Windows.
 
 The `postpackage` `check-payload.mjs` guard inspects the Windows
 installer, portable `.zip` and one-file `.exe` by listing their
@@ -166,8 +165,11 @@ each release file was written (ADR-0077).
 
 One universal `.dmg` (`mac.target` in `electron-builder.yml`):
 `Kanbini-X.Y.Z-mac-universal.dmg`, runs natively on Apple Silicon and
-Intel. electron-builder packages x64 and arm64 separately (rebuilding
-`better-sqlite3` for each arch from its prebuilt) and lipo-merges them.
+Intel. electron-builder packages x64 and arm64 separately and merges
+them (@electron/universal). Both halves carry better-sqlite3's
+`darwin-x64.node` and `darwin-arm64.node` (it picks one at runtime), so
+`mac.x64ArchFiles` tells the merge those identical files are meant to be
+there. Needs macOS 13 or newer (Electron 44+).
 **It must be built on a Mac**; release.yml's macOS job does it on
 `macos-latest`.
 
@@ -216,7 +218,9 @@ the newest `Kanbini Setup *.exe` and `Kanbini-*-portable-single-file.exe`
 `Kanbini-*-win-*-portable.zip` (listed directly), via `7z l`, and
 asserts every required sentinel file is present in each - `resources/app.asar`,
 `NOTICES.md`, `mcp/index.js`,
-`drizzle/meta/_journal.json`, the asar-unpacked `better_sqlite3.node`.
+`drizzle/meta/_journal.json`, the asar-unpacked better-sqlite3 binary
+(`prebuilds/win32-x64.node`; both darwin binaries on a Mac,
+`linux-x64.node` on Linux).
 If anything's missing the script exits non-zero with a "stale-installer
 trap" diagnostic and rebuild instructions, so a silently-broken
 build can't escape the build machine.

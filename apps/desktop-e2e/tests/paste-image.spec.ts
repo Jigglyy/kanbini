@@ -12,7 +12,7 @@ import { mutate, rpc, waitForDiscovery } from './_channel.js'
 // Drives the full path that can't be exercised in JSDOM: a real image
 // on the OS clipboard (written from the Electron main process) → the
 // card-detail keydown listener → the attachment:pasteImage IPC → main's
-// clipboard.readImage() → a PNG written under userData/attachments →
+// clipboard.read() image/png → a PNG written under userData/attachments →
 // createAttachment → broadcastChange → the Attachments list shows the
 // new file. A plain text paste (no image) is left untouched, covered by
 // the renderer unit test.
@@ -39,14 +39,15 @@ test('Ctrl+V in an open card attaches the clipboard image', async () => {
   const { page, app } = handle
 
   // Put a real PNG on the system clipboard via the main process.
-  await app.evaluate(({ clipboard, nativeImage }, side) => {
+  await app.evaluate(async ({ clipboard, ClipboardItem, nativeImage }, side) => {
     // BGRA, opaque mid-grey.
     const img = nativeImage.createFromBitmap(Buffer.alloc(side * side * 4, 200), {
       width: side,
       height: side
     })
     if (img.isEmpty()) throw new Error('test fixture image is empty')
-    clipboard.writeImage(img)
+    const png = new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' })
+    await clipboard.write([new ClipboardItem({ 'image/png': png })])
   }, BITMAP_SIDE)
 
   await page.getByText('Welcome Board', { exact: true }).click()

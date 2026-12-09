@@ -34,6 +34,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   findMissingSentinels,
+  nativeBindingSentinels,
   parsePathListing,
   toSentinelPath
 } from './check-payload-core.mjs'
@@ -62,9 +63,10 @@ const RELEASE_DIR = resolve(here, '../release')
 //   - `resources/drizzle/meta/_journal.json` is the migration
 //     manifest. The exact file that bit us in the stale-installer
 //     trap (ADR-0050) - main crashes at openDatabase() without it.
-//   - `resources/app.asar.unpacked/.../better_sqlite3.node` is the
-//     native binding. Node can't dlopen from inside an asar archive
-//     so it lives unpacked; missing = openDatabase() throws.
+//   - `resources/app.asar.unpacked/.../prebuilds/<platform>-<arch>.node`
+//     is the native binding (both arches on the universal Mac app; see
+//     nativeBindingSentinels). Node can't dlopen from inside an asar
+//     archive so it lives unpacked; missing = openDatabase() throws.
 //
 // Add to this list when a new extraResources / asarUnpack path lands
 // in electron-builder.yml.
@@ -74,7 +76,9 @@ const REQUIRED_SENTINELS = [
   'resources/mcp/index.js',
   'resources/mcp/package.json',
   'resources/drizzle/meta/_journal.json',
-  'resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node'
+  ...(['win32', 'darwin', 'linux'].includes(process.platform)
+    ? nativeBindingSentinels(process.platform)
+    : [])
 ]
 
 // Locate 7-Zip. Well-known Windows install dir first because that's

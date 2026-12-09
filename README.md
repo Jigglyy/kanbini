@@ -110,7 +110,7 @@ lists which file to pick.
 - **Windows:** the installer (no admin rights needed) or one of the
   portable versions. Builds are unsigned, so SmartScreen warns the first
   time: click "More info", then "Run anyway".
-- **macOS:** the universal `.dmg` (Apple Silicon and Intel). The app
+- **macOS 13 or newer:** the universal `.dmg` (Apple Silicon and Intel). The app
   isn't notarized, so the first launch is blocked: click "Done", then
   System Settings → Privacy & Security → "Open Anyway". You only do this
   once.
@@ -134,8 +134,7 @@ desktop app, which stays offline and single-user. See
 
 ```sh
 pnpm install
-pnpm --filter @kanbini/desktop rebuild:native   # once after cloning
-pnpm --filter @kanbini/desktop dev              # opens on a sample board
+pnpm --filter @kanbini/desktop dev   # opens on a sample board
 ```
 
 `pnpm verify` runs the typecheck, unit tests and a launch smoke (about

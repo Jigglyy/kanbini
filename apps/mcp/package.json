@@ -15,7 +15,7 @@
     "smoke:write": "node scripts/smoke-write.mjs",
     "explore": "node scripts/explore.mjs",
     "typecheck": "tsc --noEmit",
-    "pretest": "node ../../packages/db/scripts/ensure-node-abi.mjs && pnpm run build",
+    "pretest": "pnpm run build",
     "test": "vitest run",
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\""
   },
@@ -27,7 +27,7 @@
   "devDependencies": {
     "@kanbini/db": "workspace:*",
     "@types/node": "^25.9.12",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "tsup": "^8.5.1",
     "vitest": "^3.2.7"
   }

@@ -38,6 +38,7 @@ import {
   type ActionId,
   type Binding
 } from '../lib/shortcuts'
+import { flushCacheSync } from '../lib/flush-cache-sync'
 import { cn } from '../lib/utils'
 import { TemplatesManager } from './templates'
 
@@ -399,10 +400,11 @@ function WindowSection() {
   const { data: info } = useQuery({ queryKey: ['appInfo'], queryFn: () => ipc.appInfo() })
   const { data: prefs } = useQuery({ queryKey: windowPrefsKey, queryFn: () => ipc.windowPrefs() })
   // Shown at once, then replaced by what main saved (or put back if the
-  // save failed).
+  // save failed). The first write renders inside the click (flushCacheSync)
+  // so React doesn't put the radio / checkbox back for a frame.
   const set = (patch: WindowPrefsPatch): void => {
     const before = qc.getQueryData<WindowPrefs>(windowPrefsKey)
-    if (before) qc.setQueryData(windowPrefsKey, { ...before, ...patch })
+    if (before) flushCacheSync(() => qc.setQueryData(windowPrefsKey, { ...before, ...patch }))
     void ipc
       .setWindowPrefs(patch)
       .then((next) => qc.setQueryData(windowPrefsKey, next))

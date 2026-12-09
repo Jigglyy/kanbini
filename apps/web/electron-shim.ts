@@ -82,18 +82,30 @@ export const dialog = {
 }
 
 // Paste: the browser uploads the pasted image (always PNG from a clipboard).
+// Main's clipboard reads go through `read()`, which hands back entries by
+// MIME type (Electron 44+). The upload is the only entry, as `image/png`;
+// there's never an Explorer file list (`text/uri-list`) in a browser.
+export class ClipboardItem {
+  readonly types: string[]
+  constructor(private readonly items: Record<string, Blob | string>) {
+    this.types = Object.keys(items)
+  }
+  async getType(type: string): Promise<Blob> {
+    const value = this.items[type]
+    if (value === undefined) throw new Error(`No ${type} on the clipboard`)
+    return typeof value === 'string' ? new Blob([value], { type }) : value
+  }
+}
 export const clipboard = {
-  // No Explorer file list in a browser (main only reads it on Windows).
-  readBuffer: () => Buffer.alloc(0),
-  readImage() {
+  async read(): Promise<ClipboardItem[]> {
     const file = request.getStore()?.file
-    const png = file ? readFileSync(file) : Buffer.alloc(0)
-    return { isEmpty: () => png.length === 0, toPNG: () => png }
+    if (!file) return []
+    return [new ClipboardItem({ 'image/png': new Blob([readFileSync(file)], { type: 'image/png' }) })]
   },
   // Copy buttons: the browser copies text itself (bridge.ts), so the
   // server's clipboard is never the user's.
-  writeText: () => {},
-  writeImage: () => {}
+  writeText: async () => {},
+  write: async () => {}
 }
 
 export const shell = {

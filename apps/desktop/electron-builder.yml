@@ -1,7 +1,7 @@
 # electron-builder config - M5-A (ADR-0039).
 # Drives `pnpm --filter @kanbini/desktop run package[:dir]`.
-# The `prepackage` script (scripts/prepackage.mjs) handles MCP build +
-# Electron-ABI rebuild + electron-vite build first.
+# The `prepackage` script (scripts/prepackage.mjs) handles the MCP build
+# + electron-vite build first.
 
 # Reverse-DNS application identifier. Used by Windows AppUserModelID,
 # macOS bundle id, NSIS uninstaller registry key. Don't change after
@@ -34,14 +34,27 @@ files:
   - "!**/{test,__tests__,tests,coverage,docs,doc,example,examples}/**"
   - "!**/{.bin,.cache,.github,.husky,.vscode}/**"
   - "!**/*.{ts,tsx,jsx}"
+  # better-sqlite3's C sources, its build setup and any local build: the
+  # app loads the prebuilt binary (see npmRebuild below), and a binary
+  # compiled on the build machine would be for its arch only (it would
+  # break the other half of the universal Mac app).
+  - "!**/node_modules/better-sqlite3/{deps,src,build}/**"
+  - "!**/node_modules/better-sqlite3/binding.gyp"
 
 # The native binding lives at
-# `node_modules/better-sqlite3/build/Release/better_sqlite3.node`.
+# `node_modules/better-sqlite3/prebuilds/<platform>-<arch>.node`.
 # Node + Electron can't dlopen native modules from inside an asar
 # archive, so unpack them to `app.asar.unpacked/` and let the loader
 # find them through Electron's resolution rewrite.
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
+
+# better-sqlite3 13+ is a Node-API addon: one prebuilt binary per
+# platform, shipped inside the npm package, loads under any Electron (and
+# Node) version. So nothing is rebuilt for Electron's ABI any more (this
+# is what used to pin Electron to 41, ADR-0012). A future native
+# dependency that isn't Node-API would need this back on.
+npmRebuild: false
 
 # Ship two folders outside the asar archive:
 #  - `mcp/` - the MCP stdio server bundle, so Settings → MCP renders
@@ -105,6 +118,10 @@ win:
   # "Extract All" names the folder after the zip, so the version rides
   # along in the folder name too.
   artifactName: ${productName}-${version}-win-${arch}-portable.${ext}
+  # Only Windows' better-sqlite3 binaries (the package carries every
+  # platform's, ~2 MB each).
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
   # Signing intentionally not configured (ADR-0040 - ship unsigned
   # for v1). Windows SmartScreen will warn on first launch; download-
   # page guidance lives in docs/PACKAGING.md. Wire `signtoolOptions`
@@ -162,10 +179,12 @@ portable:
 
 # --- macOS -----------------------------------------------------------
 # Universal binary (one .dmg, runs on Intel + Apple Silicon):
-# electron-builder packages x64 and arm64 separately, each with
-# better-sqlite3 rebuilt for that arch, then lipo-merges the two
-# (@electron/universal). Must be built on a Mac - release.yml's macos
-# job does it (ADR-0077).
+# electron-builder packages x64 and arm64 separately, then merges the two
+# (@electron/universal). better-sqlite3 ships darwin-x64.node and
+# darwin-arm64.node side by side and picks one at runtime, so both halves
+# carry the same two files; `x64ArchFiles` tells the merge that's
+# intended (it refuses identical Mach-O files otherwise). Must be built
+# on a Mac - release.yml's macos job does it (ADR-0077).
 #
 # Not signed with an Apple Developer ID or notarized (ADR-0040). With no
 # identity electron-builder falls back to an AD-HOC signature for
@@ -181,10 +200,12 @@ mac:
         - universal
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
   category: public.app-category.productivity
+  x64ArchFiles: "**/node_modules/better-sqlite3/prebuilds/darwin-*.node"
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
 
 # --- Linux -----------------------------------------------------------
-# Two forms, both x64, built on a Linux host (release.yml's linux job;
-# electron-builder can't cross-compile the better-sqlite3 binding):
+# Two forms, both x64, built on a Linux host (release.yml's linux job):
 #  - `AppImage`: one self-contained file that runs across distros with
 #    no install step (chmod +x and run). It mounts itself at a fresh
 #    /tmp/.mount_* path every launch, so main stages the MCP bundle and
@@ -204,6 +225,8 @@ linux:
         - x64
   # `kanbini`, not the package.json name (`@kanbini/desktop`).
   executableName: kanbini
+  files:
+    - "!**/node_modules/better-sqlite3/prebuilds/{win32,darwin}-*.node"
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
   category: Office
   # The package.json description is engineer-facing; this is what a

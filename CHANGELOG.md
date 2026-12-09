@@ -9,6 +9,25 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [Unreleased]
+
+### Changed
+
+- **Kanbini now runs on Electron 45** (was 41), a newer version of the
+  engine the app is built on, with its security fixes.
+- **The Mac app needs macOS 13 (Ventura) or newer.** Electron 45 no
+  longer runs on older versions.
+- Pasting several files copied in File Explorer attaches all of them
+  through the system clipboard, without starting PowerShell.
+
+### Fixed
+
+- **Window settings no longer flicker.** Picking an option under
+  Settings > Window showed the old choice for a moment before the new
+  one.
+- File pickers still open in the folder you last used (the new engine
+  would otherwise start them in Downloads every time).
+
 ## [0.20.1] - 2026-12-09
 
 ### Security

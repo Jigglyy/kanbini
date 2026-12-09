@@ -25,10 +25,7 @@ function run(cmd, args) {
   }
 }
 
-// 1. ABI alignment - same script the dev/launch-smoke paths use.
-run('node', ['scripts/ensure-electron-abi.mjs'])
-
-// 2. electron-vite build → out/main + out/preload + out/renderer.
+// 1. electron-vite build → out/main + out/preload + out/renderer.
 // Skipped when the build artifacts already exist AND nothing in
 // apps/desktop/src or the renderer has changed since. Hard to detect
 // reliably in a small shell script, so always rebuild - keeps the

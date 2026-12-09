@@ -5,8 +5,9 @@ name: Release
 #   git tag v1.0.0
 #   git push origin v1.0.0
 #
-# Each platform builds on its own runner (ADR-0077), since the
-# better-sqlite3 native binding can't be cross-compiled:
+# Each platform builds on its own runner (ADR-0077): each OS's installers
+# are made with that OS's tools (NSIS, hdiutil + the universal merge,
+# AppImage / dpkg):
 #
 #  - Windows (ADR-0071, ADR-0073): the installer (`Kanbini Setup
 #    X.Y.Z.exe`), the portable folder (a .zip of the unpacked app) and
@@ -140,11 +141,10 @@ jobs:
       - name: Generate third-party license notices
         run: pnpm --filter @kanbini/desktop run build:notices
 
-      # `package` runs package:prepare (MCP bundle + flip better-sqlite3
-      # to the Electron ABI + electron-vite build), then electron-builder
-      # emits this platform's files to apps/desktop/release/, then
-      # postpackage (check-payload.mjs) validates the required payload
-      # sentinels.
+      # `package` runs package:prepare (MCP bundle + electron-vite build),
+      # then electron-builder emits this platform's files to
+      # apps/desktop/release/, then postpackage (check-payload.mjs)
+      # validates the required payload sentinels.
       - name: Package
         shell: bash
         env:

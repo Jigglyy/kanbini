@@ -8,12 +8,11 @@
   "homepage": "https://github.com/Jigglyy/kanbini",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node scripts/ensure-electron-abi.mjs && electron-vite dev",
+    "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "rebuild:native": "electron-rebuild -f -w better-sqlite3",
     "test:roundtrip": "electron-vite build && node scripts/run-round-trip.mjs",
-    "test:launch": "node scripts/ensure-electron-abi.mjs && electron-vite build && node scripts/run-launch-smoke.mjs",
+    "test:launch": "electron-vite build && node scripts/run-launch-smoke.mjs",
     "typecheck": "tsc --noEmit",
     "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\"",
     "package:prepare": "node scripts/prepackage.mjs",
@@ -28,15 +27,14 @@
   "dependencies": {
     "@kanbini/db": "workspace:*",
     "@kanbini/shared": "workspace:*",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "undici": "^6.29.2"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.2.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^25.9.12",
     "@vitejs/plugin-react": "^6.3.1",
-    "electron": "^41.10.7",
+    "electron": "^45.6.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
     "jimp": "^1.7.0",

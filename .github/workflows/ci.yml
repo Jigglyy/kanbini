@@ -41,8 +41,8 @@ jobs:
         run: pnpm typecheck
 
       # Unit tests across every workspace (shared / db / renderer / mcp).
-      # No Electron or display needed: db + mcp use better-sqlite3 at the
-      # Node ABI (the pretest hooks ensure it), the renderer runs under
+      # No Electron or display needed: db + mcp load better-sqlite3's
+      # prebuilt Node-API binary under plain Node, the renderer runs under
       # jsdom, and mcp spawns its built bundle as a plain Node process.
       - name: Unit tests (vitest)
         run: pnpm test

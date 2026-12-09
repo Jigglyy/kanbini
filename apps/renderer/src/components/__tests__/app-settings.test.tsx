@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AppSettings } from '../app-settings'
@@ -651,6 +651,26 @@ describe('<AppSettings> Window section', () => {
     expect(screen.getByRole('radio', { name: /Quit Kanbini/ })).toBeChecked()
     fail(new Error('disk full'))
     await waitFor(() => expect(screen.getByRole('radio', { name: /Ask me/ })).toBeChecked())
+  })
+
+  it('a click shows the choice in the same event, with no flash back', async () => {
+    // React puts a controlled radio back the moment it's clicked unless the
+    // new value renders in the same event. A cache write alone renders a
+    // tick later (React Query defers its notifications to a setTimeout), so
+    // the radio flashed unchecked for a frame, and the tray e2e spec's
+    // Playwright check() sometimes read it in that gap.
+    const user = userEvent.setup()
+    const mock = kanbiniMock()
+    mock.windowPrefs.mockResolvedValue({ closeAction: 'ask', minimizeToTray: false })
+    mock.setWindowPrefs.mockImplementation(() => new Promise(() => {}))
+    renderAppSettings()
+    await user.click(screen.getByRole('button', { name: 'Window' }))
+    const quit = await screen.findByRole('radio', { name: /Quit Kanbini/ })
+    fireEvent.click(quit)
+    expect(quit).toBeChecked()
+    const toTray = screen.getByRole('checkbox', { name: /Minimize to the tray/ })
+    fireEvent.click(toTray)
+    expect(toTray).toBeChecked()
   })
 
   it('explains the Dock instead on a Mac', async () => {

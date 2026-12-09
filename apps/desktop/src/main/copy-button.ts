@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
-import { clipboard, nativeImage } from 'electron'
+import { clipboard, ClipboardItem, nativeImage } from 'electron'
 import {
   isCopyableImage,
   zCopyButtonResult,
@@ -11,9 +11,10 @@ import { attachmentFilePath, getCardView, type Db } from '@kanbini/db'
 
 // Copy buttons (board card #11): put what a card's button holds on the
 // system clipboard. Text goes through Electron's clipboard everywhere.
-// Files need a file list on the clipboard, which Electron can't write
-// (it only reads the first file of one), so on Windows a short
-// PowerShell script builds it with .NET's DataObject: the file list
+// Files need a file list on the clipboard, which Electron's clipboard
+// couldn't write before its 44 rewrite (it now maps `text/uri-list` to
+// one, not tried here), so on Windows a short PowerShell script builds
+// it with .NET's DataObject: the file list
 // (paste into Explorer, a chat, an upload box) and, for one image, the
 // picture too (paste into an image editor). Elsewhere a button can copy
 // one image, as a picture.
@@ -73,7 +74,7 @@ export async function copyCardButton(
   if (!card || !button) return result({ ok: false, error: 'This copy button is gone.' })
 
   if (button.kind === 'text') {
-    clipboard.writeText(button.text)
+    await clipboard.writeText(button.text)
     return result({ ok: true, copied: 'text', count: 1 })
   }
 
@@ -93,7 +94,8 @@ export async function copyCardButton(
   if (single) {
     const image = nativeImage.createFromPath(single)
     if (!image.isEmpty()) {
-      clipboard.writeImage(image)
+      const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
+      await clipboard.write([new ClipboardItem({ 'image/png': png })])
       return result({ ok: true, copied: 'image', count: 1 })
     }
   }

@@ -7,7 +7,6 @@ import { join, resolve, sep } from 'node:path'
 import {
   app,
   BrowserWindow,
-  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -128,7 +127,8 @@ import {
   startControlChannel,
   type ControlChannelHandle
 } from './control-channel'
-import { clipboardFilePaths } from './clipboard-files'
+import { clipboardFilePaths, clipboardPng } from './clipboard-files'
+import { createDialogFolder } from './dialog-folder'
 import { copyCardButton } from './copy-button'
 import { sweepOrphanedFiles } from './gc'
 import { createLinkPreviewAttachment } from './link-preview'
@@ -195,9 +195,13 @@ async function showOpenDialogE2E(
   if (override) {
     return { canceled: false, filePaths: [override] }
   }
-  return win
-    ? dialog.showOpenDialog(win, opts)
-    : dialog.showOpenDialog(opts)
+  const memory = dialogFolder()
+  const withStart = { ...opts, defaultPath: memory.startPath(opts.defaultPath) }
+  const res = win
+    ? await dialog.showOpenDialog(win, withStart)
+    : await dialog.showOpenDialog(withStart)
+  if (!res.canceled) memory.remember(res.filePaths[0], wantsDir === true)
+  return res
 }
 
 /** The save-dialog twin of showOpenDialogE2E: KANBINI_E2E_SAVE_FILE
@@ -208,7 +212,20 @@ async function showSaveDialogE2E(
 ): Promise<Electron.SaveDialogReturnValue> {
   const override = process.env['KANBINI_E2E_SAVE_FILE']
   if (override) return { canceled: false, filePath: override }
-  return win ? dialog.showSaveDialog(win, opts) : dialog.showSaveDialog(opts)
+  const memory = dialogFolder()
+  const withStart = { ...opts, defaultPath: memory.startPath(opts.defaultPath) }
+  const res = win
+    ? await dialog.showSaveDialog(win, withStart)
+    : await dialog.showSaveDialog(withStart)
+  if (!res.canceled) memory.remember(res.filePath, false)
+  return res
+}
+
+/** The last folder a dialog was used in (see dialog-folder.ts), loaded
+ *  on the first dialog, once userData is settled. */
+let dialogFolderMemory: ReturnType<typeof createDialogFolder> | null = null
+function dialogFolder(): ReturnType<typeof createDialogFolder> {
+  return (dialogFolderMemory ??= createDialogFolder(app.getPath('userData')))
 }
 
 const isDev = !app.isPackaged
@@ -621,12 +638,10 @@ function registerIpc(
       const added = await addAttachmentsFromPaths(cardId, files)
       return added[0] ?? null
     }
-    const image = clipboard.readImage()
-    if (image.isEmpty()) return null
-    // Normalise to PNG - lossless and what the clipboard hands back for a
-    // screenshot anyway.
-    const png = image.toPNG()
-    if (png.length === 0) return null
+    // A screenshot or copied picture, as PNG (Electron converts a bitmap
+    // on the clipboard to PNG for us).
+    const png = await clipboardPng()
+    if (!png) return null
 
     // No size cap: the user put this on their own clipboard.
     const { attachment, boardId } = await addAttachmentFromBytes(db, {

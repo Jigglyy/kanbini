@@ -2,14 +2,13 @@
 // Packaging pre-flight (M5-A, ADR-0039). One script chained from the
 // `package` / `package:dir` npm-script so a packaged build always
 // includes a fresh main+preload+renderer bundle, a fresh MCP bundle
-// (shipped under resources/mcp/), and a `better-sqlite3` native
-// binding compiled for the Electron 41 ABI - not the active Node ABI.
+// (shipped under resources/mcp/) and the Drizzle migrations it ships.
 //
 // Why a separate script and not a chained npm-script (`A && B && C`)?
 //  - Cross-platform: PowerShell + cmd + bash all parse chains
 //    differently, but a single `node` invocation works everywhere
 //    Electron itself runs (CI included).
-//  - The three steps are independent enough that a clear log per step
+//  - The steps are independent enough that a clear log per step
 //    helps when packaging fails - the npm `&&` chain swallows which
 //    step failed under some shells.
 //  - Future hooks (license inventory, NOTICES build, asset
@@ -70,16 +69,12 @@ if (!existsSync(drizzleMigrations)) {
   process.exit(1)
 }
 
-// 2. Flip `better-sqlite3` to the Electron ABI. The dev `predev` hook
-// already does this for `pnpm dev`; tests flip it to Node ABI and back.
-// Re-flip here so packaging never picks up a Node-ABI binding (it would
-// crash on first SQL call in the packaged app - the Electron runtime
-// can't load Node-ABI native modules).
-run('Ensuring Electron ABI for better-sqlite3', 'node', [
-  resolve(desktopRoot, 'scripts/ensure-electron-abi.mjs')
-])
+// (There used to be a step here that rebuilt better-sqlite3 for
+// Electron's ABI. Since better-sqlite3 13 it's a Node-API addon whose
+// bundled prebuilt loads under Electron and Node alike, so nothing needs
+// rebuilding; electron-builder.yml sets `npmRebuild: false` to match.)
 
-// 3. Build main + preload + renderer (electron-vite emits to `out/`).
+// 2. Build main + preload + renderer (electron-vite emits to `out/`).
 // electron-builder reads `out/` via the `files` glob in
 // electron-builder.yml + the `main` field in package.json.
 run('Building main + preload + renderer', 'pnpm', [

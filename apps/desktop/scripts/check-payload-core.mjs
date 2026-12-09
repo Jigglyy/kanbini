@@ -55,3 +55,18 @@ export function toSentinelPath(relPath) {
 export function findMissingSentinels(present, required) {
   return required.filter((s) => !present.has(s))
 }
+
+/** The better-sqlite3 binaries a platform's package must carry. Since
+ *  better-sqlite3 13 the package ships one prebuilt Node-API binary per
+ *  platform and picks it at runtime by platform + arch, so the universal
+ *  Mac app needs both of its halves'. Missing = openDatabase() throws. */
+export function nativeBindingSentinels(platform) {
+  const dir = 'resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds'
+  const names = {
+    win32: ['win32-x64'],
+    darwin: ['darwin-x64', 'darwin-arm64'],
+    linux: ['linux-x64']
+  }[platform]
+  if (!names) throw new Error(`no Kanbini package is built for ${platform}`)
+  return names.map((n) => `${dir}/${n}.node`)
+}

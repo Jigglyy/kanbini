@@ -3,8 +3,9 @@
 FROM node:22-bookworm AS build
 WORKDIR /app
 RUN npm install -g pnpm@11.0.9
-# The desktop-only Electron and Playwright binaries aren't needed here.
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+# The desktop-only Playwright browsers aren't needed here (and Electron,
+# since 42, only downloads its binary when first run, which this never does).
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Every workspace package's manifest (apps/web/repo-guards.test.ts checks the list).
 COPY apps/desktop/package.json apps/desktop/
@@ -33,9 +34,8 @@ COPY --from=build /app/apps/web/out apps/web/out
 COPY --from=build /app/packages/db/drizzle packages/db/drizzle
 COPY --from=build /app/apps/mcp/dist apps/mcp/dist
 # The one module the server bundle leaves out: the native SQLite binding.
+# better-sqlite3 13+ finds its prebuilt binary itself (no `bindings`).
 COPY --from=build /app/node_modules/better-sqlite3 node_modules/better-sqlite3
-COPY --from=build /app/node_modules/bindings node_modules/bindings
-COPY --from=build /app/node_modules/file-uri-to-path node_modules/file-uri-to-path
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data

@@ -1,12 +1,13 @@
 // Migration smoke check (no test runner yet): proves the generated
 // migration SQL is valid and creates exactly the schema-v1 tables.
 //
-// Uses Node's built-in `node:sqlite` ON PURPOSE - not better-sqlite3.
-// The app's better-sqlite3 is compiled for Electron's ABI
-// (electron-rebuild, ADR-0012) and won't load under bare Node, so dev
-// tooling must not depend on it. node:sqlite runs the same SQLite DDL,
-// so this remains a faithful check of the migration. That the *real*
-// better-sqlite3 loads is verified separately under Electron's runtime.
+// Uses Node's built-in `node:sqlite`, not better-sqlite3. That started
+// because the app's better-sqlite3 was compiled for Electron's ABI and
+// wouldn't load under bare Node (ADR-0012); better-sqlite3 13 is a
+// Node-API addon that loads in both, but node:sqlite keeps this script
+// free of native modules. It runs the same SQLite DDL, so this remains a
+// faithful check of the migration. That the *real* better-sqlite3 loads
+// is verified separately under Electron's runtime (test:launch).
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'

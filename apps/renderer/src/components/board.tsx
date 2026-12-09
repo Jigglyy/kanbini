@@ -11,11 +11,8 @@ import {
   type CSSProperties
 } from 'react'
 import { flushSync } from 'react-dom'
-import {
-  defaultScheduler,
-  notifyManager,
-  useQueryClient
-} from '@tanstack/react-query'
+import { flushCacheSync } from '../lib/flush-cache-sync'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   DndContext,
   DragOverlay,
@@ -248,32 +245,8 @@ const DROP_ANIMATION: DropAnimation = {
   })
 }
 
-/** Commit an optimistic cache write SYNCHRONOUSLY so a dnd-kit drop
- *  animation measures the REORDERED DOM, not the stale pre-drag layout.
- *
- *  The snap-back bug: a reorder applied at drop (a same-list card move, or
- *  a list-column move) must be on screen before dnd-kit's drop-animation
- *  layout effect measures the source node's rect - otherwise it measures
- *  the OLD slot, glides the overlay back there, and the item jumps to its
- *  new slot only once the write renders ("goes to the new spot, snaps back,
- *  then lands"). A plain `qc.setQueryData` - even wrapped in `flushSync` -
- *  is too late: React Query's default scheduler (`systemSetTimeoutZero`)
- *  defers observer notifications to a macrotask, so App (which owns the
- *  board query and passes it down) re-renders AFTER the measurement.
- *
- *  This swaps React Query to a synchronous scheduler just for the write, so
- *  `flushSync` actually re-renders App -> Board with the reorder before the
- *  measure, then restores the default. Scoped + restored in `finally` so no
- *  other query notification stays synchronous (the async batching the drag
- *  perf work relies on is untouched outside this one call). */
-function flushCacheSync(write: () => void): void {
-  notifyManager.setScheduler((cb) => cb())
-  try {
-    flushSync(write)
-  } finally {
-    notifyManager.setScheduler(defaultScheduler)
-  }
-}
+// flushCacheSync (lib/flush-cache-sync.ts) commits an at-drop reorder so
+// dnd-kit's drop animation measures the reordered DOM (the no-snap fix).
 
 // Auto cover from URL in title (ADR-0033). When linkPreviews +
 // autoCoverFromUrl are both on, this hook silently calls

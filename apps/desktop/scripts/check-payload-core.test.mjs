@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   findMissingSentinels,
+  nativeBindingSentinels,
   parsePathListing,
   toSentinelPath
 } from './check-payload-core.mjs'
@@ -163,9 +164,9 @@ test('toSentinelPath lowercases the macOS Resources folder only', () => {
   assert.equal(toSentinelPath('Resources'), 'resources')
   assert.equal(
     toSentinelPath(
-      'Resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node'
+      'Resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/darwin-arm64.node'
     ),
-    'resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node'
+    'resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/darwin-arm64.node'
   )
 })
 
@@ -183,4 +184,18 @@ test('toSentinelPath normalises backslashes', () => {
     toSentinelPath('resources\\drizzle\\meta\\_journal.json'),
     'resources/drizzle/meta/_journal.json'
   )
+})
+
+// ─── nativeBindingSentinels ──────────────────────────────────────
+
+test('nativeBindingSentinels names the better-sqlite3 binary each package needs', () => {
+  const dir = 'resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds'
+  assert.deepEqual(nativeBindingSentinels('win32'), [`${dir}/win32-x64.node`])
+  assert.deepEqual(nativeBindingSentinels('linux'), [`${dir}/linux-x64.node`])
+  // The universal Mac app picks one at runtime, so it needs both.
+  assert.deepEqual(nativeBindingSentinels('darwin'), [
+    `${dir}/darwin-x64.node`,
+    `${dir}/darwin-arm64.node`
+  ])
+  assert.throws(() => nativeBindingSentinels('aix'))
 })
