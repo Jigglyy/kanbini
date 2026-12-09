@@ -14,7 +14,7 @@ All three keep your boards in the same place (`%APPDATA%\Kanbini`), so you can s
 
 | File | What it is |
 | --- | --- |
-| `Kanbini-{{VERSION}}-mac-universal.dmg` | **The app, for Apple Silicon and Intel Macs.** Open it and drag Kanbini into Applications. |
+| `Kanbini-{{VERSION}}-mac-universal.dmg` | **The app, for Apple Silicon and Intel Macs on macOS 13 (Ventura) or newer.** Open it and drag Kanbini into Applications. |
 
 The app isn't notarized by Apple, so the first time you open it macOS says it can't verify it. Click "Done", then open System Settings, go to Privacy & Security, scroll down and click "Open Anyway" next to Kanbini. You only do this once. Your boards live in `~/Library/Application Support/Kanbini`.
 
