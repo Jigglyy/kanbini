@@ -9,6 +9,26 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.24.0] - 2026-12-23
+
+The desktop downloads also have the fix from 0.23.1 below, which was
+only published as a Docker image.
+
+### Changed
+
+- **Web edition: vote with stars.** In a shared workspace, every item in a
+  checklist now has five stars. Click one to vote, click it again to take
+  it back. The **Team** bar shows the average, and the item with the
+  highest one is bold. Votes from 0.23 are kept: the first pick becomes 5
+  stars, the second 4, down to 1. After updating, reload tabs that were
+  still open. (#14, by Sturdzza)
+- **Web edition: an AI reading a card gets the stars:** each item's
+  average, who gave it how many, and who hasn't voted yet. This replaces
+  the places and points from 0.23. (#14, by Sturdzza)
+- **New versions come out sooner.** The Windows and Linux downloads no
+  longer wait for the Mac one, which is added a little later. (#13, by
+  Sturdzza)
+
 ## [0.23.1] - 2026-12-23
 
 ### Fixed
