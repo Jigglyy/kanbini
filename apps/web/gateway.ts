@@ -58,7 +58,7 @@ import {
 import { crossSite, VIEW_ONLY, VIEWER_CHANNELS, VIEWER_TOOLS } from './access'
 import { limitFor, MAX_MCP } from './limits'
 import * as pages from './pages'
-import { setVote, votesFor } from './votes'
+import { addVotes, setVote, VOTE_HINTS, votesFor } from './votes'
 
 const port = Number(process.env['PORT'] ?? 8080)
 // The repo (or /app in the image): the app's code, which each app process may read.
@@ -368,15 +368,33 @@ async function mcp(req: IncomingMessage, res: ServerResponse, spaceId: string): 
     void server.close()
     void http.close()
   }
+  const reads = new Set<unknown>() // read calls whose answer gets the workspace's votes
   // A viewer's AI may only read; checked per message, so a role change applies at once.
   http.onmessage = (message) => {
     const call = message as { id?: string | number; method?: string; params?: { name?: string } }
     if (call.method === 'tools/call' && !canEdit(space, user.id) && !VIEWER_TOOLS.has(call.params?.name ?? '')) {
       return void http.send({ jsonrpc: '2.0', id: call.id!, result: { content: [{ type: 'text', text: VIEW_ONLY }], isError: true } })
     }
+    if (space.workspace && VIEWER_TOOLS.has(call.params?.name ?? '')) reads.add(call.id)
     void server.send(message)
   }
-  server.onmessage = (message) => void http.send(message)
+  server.onmessage = (message) => {
+    const { id, result } = message as {
+      id?: string | number
+      result?: { tools?: { name: string; description: string }[]; content?: { type: string; text: string }[]; isError?: boolean }
+    }
+    if (space.workspace) for (const tool of result?.tools ?? []) tool.description += VOTE_HINTS[tool.name] ?? ''
+    if (reads.delete(id) && result?.content?.[0] && !result.isError) {
+      try {
+        result.content[0].text = addVotes(result.content[0].text, votesFor(space, user)!)
+      } catch (err) {
+        // Said out loud, or the AI would take it that nobody voted.
+        console.warn(`[gateway] couldn't add votes to an MCP answer for ${space.id}:`, err)
+        result.content.push({ type: 'text', text: "[NOTE] The votes couldn't be read, so this answer leaves them out." })
+      }
+    }
+    void http.send(message)
+  }
   http.onclose = end
   server.onclose = end
   await server.start()
@@ -678,13 +696,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return send(res, 403, VIEW_ONLY)
   }
   if (req.method === 'POST' && channel === 'votes:set') {
-    const vote = await readBody(req).then(JSON.parse).catch(() => null)
-    if (!setVote(space, user, vote?.cardId, vote?.vote)) return send(res, 400, "That vote couldn't be saved.")
+    const ballot = await readBody(req).then(JSON.parse).catch(() => null)
+    if (!setVote(space, user, ballot?.checklistId, ballot?.ranking)) return send(res, 400, "That vote couldn't be saved.")
     // Tell the open tabs. The vote is saved either way, so a failure here isn't the voter's.
     void appFor(space)
       .then((socketPath) => request({ socketPath, path: '/api/votes:changed', method: 'POST' }, (r) => r.resume()).on('error', () => {}).end())
       .catch(() => {})
-    return send(res, 200, JSON.stringify(votesFor(space, user)), 'application/json')
+    return send(res, 200, 'null', 'application/json')
   }
   if (path.startsWith('/api/') && Number(req.headers['content-length'] ?? 0) > limitFor(req.headers)) {
     // Refused here, before any of it reaches the app (see limits.ts).

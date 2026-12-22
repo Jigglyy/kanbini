@@ -11,15 +11,16 @@ export const WEB_SWAPS: Record<string, Swap[]> = {
   'App.tsx': [
     [/<Settings className="size-4" \/>\s*<\/button>\s*<\/Tooltip>/, (button) => `${button}\n<KanbiniAccountMenu />`]
   ],
-  // Votes in shared workspaces: the count on a card (at rest and while
-  // dragged), the Vote button in its detail.
+  // Votes in shared workspaces: people rank a checklist's items, and a card
+  // (at rest and while dragged) shows how many did.
   'components/board.tsx': [
-    ["import { PriorityBadge } from './priority'", (line) => `${line}\nimport { VoteCount } from '../../../web/card-votes'`],
-    [/<PriorityBadge card=\{card\} \/>/g, (badge) => `${badge}\n<VoteCount cardId={card.id} />`]
+    ["import { PriorityBadge } from './priority'", (line) => `${line}\nimport { VoteCount } from '../../../web/checklist-votes'`],
+    [/<PriorityBadge card=\{card\} \/>/g, (badge) => `${badge}\n<VoteCount card={card} />`]
   ],
-  'components/card-detail.tsx': [
-    ["import { PriorityBadge } from './priority'", (line) => `${line}\nimport { VoteButton } from '../../../web/card-votes'`],
-    ['<CardNumberCopy number={card.number} />', (button) => `<VoteButton cardId={card.id} />\n${button}`]
+  'components/checklists.tsx': [
+    ["import { Tooltip } from './ui/tooltip'", (line) => `${line}\nimport { ChecklistVotes, ItemVotes } from '../../../web/checklist-votes'`],
+    [/<ul className="flex flex-col gap-0\.5">[\s\S]*?<\/ul>/, (items) => `<ChecklistVotes checklist={checklist}>\n${items}\n</ChecklistVotes>`],
+    ['{/* Locked board: no text edit, no delete. */}', (comment) => `{!editing && <ItemVotes item={item} />}\n${comment}`]
   ],
   'components/app-settings.tsx': [
     // No window or tray in a browser, and no vault folder on the server.
