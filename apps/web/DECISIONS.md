@@ -282,7 +282,8 @@ their will.
 
 **Decision.** `/mcp/<workspace id>` speaks MCP's Streamable HTTP transport.
 For each client session the gateway starts the unchanged stdio MCP server
-(`apps/mcp`) on that workspace's folder and relays messages both ways, using
+(`apps/mcp`) on that workspace's folder and relays messages both ways (adding
+people's votes to what it reads, decision 19), using
 the official SDK's two transports. Auth is a personal bearer token per
 account, shown in Settings → MCP. Each account may have at most 5 sessions,
 and an idle one stops after an hour.
@@ -455,31 +456,52 @@ guard against private and local addresses applies either way.
 
 ## 19. Votes are kept by the gateway, in shared workspaces only
 
-**Problem.** People who share a workspace want to say which cards matter to
-them. Kanbini's database has no accounts, so it can't tell one person's vote
-from another's.
+**Problem.** A card often holds a few options (which logo, which name), and
+people who share a workspace want to say which they prefer, and in what order.
+Kanbini's database has no accounts, so it can't tell one person's vote from
+another's.
 
 **Decision.**
-- **One vote per person and card,** in any shared workspace. An account's own
-  boards, like the desktop app, have one person, so there's no voting.
-- **The gateway stores them** in the workspace folder's `votes.json`: account
-  ids per card id (`votes.ts`). It already knows who is asking and what role
-  they have, on every request.
+- **People vote on a checklist's items.** Unlike a list in the description, its
+  entries have ids, and both people and an AI can already make one. Version
+  0.22.0 voted on whole cards; that's gone, and its votes are ignored.
+- **One ballot per person and checklist:** the items they picked, best first.
+  One item is a plain vote, more are a ranking, so there's one kind of vote.
+- **An item gets a point for every item a voter put it above** (a Borda
+  count, `ranking.ts`). Items left out are below the ones picked. Items nobody
+  picked don't count, so adding one can't change who leads. It's counted when
+  someone looks, over the items there are then, so deleting one needs no
+  clean-up.
+- **The gateway stores ballots** in the workspace folder's `votes.json`, by
+  checklist and account id (`votes.ts`). It already knows who is asking and
+  what role they have, on every request.
+- **Only shared workspaces have votes.** An account's own boards, like the
+  desktop app, have one person.
 - **Viewers see votes but can't vote.** "Viewers can't change anything" stays
   true, through the same server check as every other change.
-- **Only current members count.** The names come from the member list when
-  someone looks, so removing a person takes their votes off.
-- **The UI is two guarded swaps** (decision 3): a count on the card, a button
-  in its detail. A vote reaches the other open tabs over the existing event
-  stream.
+- **Only people who can vote now count,** so removing someone, or making them a
+  viewer, takes their votes off.
+- **An AI gets the votes with the card,** and who hasn't voted yet, so it
+  doesn't take one early vote for the group's choice. The gateway already relays every MCP
+  message (decision 9), so it adds them to the checklists in a read's answer,
+  and explains them in that tool's description. When it can't read them, the
+  answer says so.
+- **The UI is guarded swaps** (decision 3) around the checklist's items, and a
+  count of voters on the card. A vote reaches the other open tabs over the
+  existing event stream.
 
 **Turned down.**
 - **A votes table in Kanbini's database:** upstream changes to its schema,
   undo, exports and board files, for a feature the desktop app rules out.
-- **Voting on comments and checklist items:** cards are what a board ranks.
+- **Reading `votes.json` in the MCP server:** also a change to upstream's code,
+  which can't turn account ids into names anyway.
+- **Letting an AI vote:** it acts with a person's token, so its vote would
+  replace theirs.
 
-**Cost.** Votes sit outside the database: undo, backups, board exports and MCP
-don't include them.
+**Cost.** Votes sit outside the database: undo, backups and board exports don't
+include them, and the stdio server run from the Docker host doesn't show them.
+Copying a card leaves them behind. As with any count like this, ranking a new
+option, or deleting one people ranked, can change the order of the others.
 
 ---
 
