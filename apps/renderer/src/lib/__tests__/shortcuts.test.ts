@@ -323,6 +323,34 @@ describe('useShortcutDispatch', () => {
     }
   })
 
+  it('leaves the keys to an open dialog or menu when asked to, but not to the selection bar', () => {
+    const onDelete = vi.fn()
+    const onSearch = vi.fn()
+    renderHook(() => {
+      useShortcutDispatch(resolveBindings(undefined), { 'card.delete': onDelete }, { behindOverlays: false })
+      useShortcutDispatch(resolveBindings(undefined), { 'nav.search': onSearch })
+    })
+    const cover = document.createElement('div')
+    document.body.appendChild(cover)
+    try {
+      cover.dataset['overlay'] = 'selection-bar'
+      dispatch('Delete')
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      cover.dataset['overlay'] = 'context-menu'
+      dispatch('Delete')
+      delete cover.dataset['overlay']
+      cover.setAttribute('role', 'dialog')
+      dispatch('Delete')
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      dispatch('f', { ctrl: true })
+      expect(onSearch).toHaveBeenCalledTimes(1)
+    } finally {
+      cover.remove()
+    }
+    dispatch('Delete')
+    expect(onDelete).toHaveBeenCalledTimes(2)
+  })
+
   it('removes the document listener on unmount (no stale handler firing)', () => {
     const onSearch = vi.fn()
     const { unmount } = renderHook(() =>

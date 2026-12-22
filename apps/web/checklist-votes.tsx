@@ -2,7 +2,7 @@
 // the order you like them. The desktop UI has no accounts, so the web build
 // inserts these (swaps.ts), built from the app's own components.
 import { ArrowUp, ListOrdered } from 'lucide-react'
-import { createContext, type KeyboardEvent, type ReactNode, useContext, useState, useSyncExternalStore } from 'react'
+import { createContext, type ReactNode, useContext, useState, useSyncExternalStore } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { type Ballot, type Standing, tally } from './ranking'
@@ -16,11 +16,6 @@ const count = (checklist: Checklist, votes: Votes | null) =>
 const SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd' }
 const rules = new Intl.PluralRules('en', { type: 'ordinal' })
 const ordinal = (n: number) => `${n}${SUFFIX[rules.select(n)] ?? 'th'}`
-
-// The board behind the card listens to every key: Delete on a vote button would delete the card.
-const keepKeys = (e: KeyboardEvent): void => {
-  if (['Enter', ' ', 'Delete', 'Backspace'].includes(e.key)) e.stopPropagation()
-}
 
 /** On a card: how many people voted on what's in it, and who on hover. Nothing without votes. */
 export function VoteCount({ card }: { card: { checklists: Checklist[] } }) {
@@ -53,7 +48,7 @@ export function ChecklistVotes({ checklist, children }: { checklist: Checklist; 
   return (
     <Voting.Provider value={{ ballots, standings, mine, vote: open && canVote ? vote : undefined }}>
       {shown && (
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground" onKeyDown={keepKeys}>
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
               <ListOrdered className="size-3.5" aria-hidden />
@@ -96,7 +91,7 @@ export function ItemVotes({ item }: { item: Checklist['items'][number] }) {
     const label = at < 0 ? 'Pick' : `Your ${ordinal(at + 1)}`
     const others = mine.filter((id) => id !== item.id)
     return (
-      <span className="-mt-1 flex shrink-0 items-center gap-1" onKeyDown={keepKeys}>
+      <span className="-mt-1 flex shrink-0 items-center gap-1">
         {/* Never `disabled` for the 1st: that would drop the keyboard focus it just moved up with. */}
         {at >= 0 && mine.length > 1 && (
           <button

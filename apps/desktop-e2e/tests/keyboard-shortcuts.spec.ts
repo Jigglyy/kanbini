@@ -400,6 +400,32 @@ test.describe('App navigation', () => {
   })
 })
 
+// ─── Open dialogs ────────────────────────────────────────────────
+
+test('keys pressed on a button in an open card stay in the card', async () => {
+  const { page } = handle
+  await openBoard(page)
+  const title = 'Drag a card to another list'
+  await card(page, title).click()
+  const dialog = page.getByRole('dialog', { name: title })
+  const button = dialog.getByRole('button', { name: '+ Add checklist' })
+  await button.focus()
+
+  // Delete must not remove the card behind the dialog, and Enter must
+  // press the button instead of opening the focused card again.
+  await page.keyboard.press('Delete')
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByPlaceholder('Checklist name')).toBeVisible()
+
+  // Closed, Delete works as before: on this card, and only this one.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(card(page, title)).toBeVisible()
+  await page.keyboard.press('Delete')
+  await expect(card(page, title)).toHaveCount(0)
+  await expect(card(page, 'Click the checkbox to complete me')).toBeVisible()
+})
+
 // ─── isTypingTarget gate ─────────────────────────────────────────
 
 test('typing in an input does NOT fire shortcuts with side effects', async () => {

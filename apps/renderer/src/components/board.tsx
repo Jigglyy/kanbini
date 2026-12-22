@@ -1719,7 +1719,7 @@ export function Board({
     }
   }
 
-  useShortcutDispatch(bindings, handlers)
+  useShortcutDispatch(bindings, handlers, { behindOverlays: false })
 
   function onDragStart(e: DragStartEvent): void {
     const activeId = String(e.active.id)
