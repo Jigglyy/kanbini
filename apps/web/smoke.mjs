@@ -131,9 +131,10 @@ assert.ok((await userApi('boards:list')).some((b) => b.name === `team ${stamp}`)
 assert.ok(!(await userApi('boards:list')).some((b) => b.name === `private ${stamp}`), 'own boards stay private')
 // A viewer reads but can't change anything: the server refuses it, whatever the page shows.
 assert.equal((await account(user)).workspace.role, 'viewer')
-const userMutate = (name) =>
-  fetch(`${base}/api/board:mutate`, { method: 'POST', headers: { ...user, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'board.create', name }) })
+const userMutate = (name, path = '/api/board:mutate') =>
+  fetch(base + path, { method: 'POST', headers: { ...user, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'board.create', name }) })
 assert.equal((await userMutate(`viewer ${stamp}`)).status, 403)
+assert.notEqual((await userMutate(`viewer ${stamp}`, `/w/${team.id}//x/api/board:mutate`)).status, 200, 'not past the check with a second slash')
 assert.ok(!(await userApi('boards:list')).some((b) => b.name === `viewer ${stamp}`))
 // A tab stays on the workspace it loaded with (/w/<id>/...), whatever another tab opens.
 const pinnedList = (auth, spaceId) => fetch(`${base}/w/${spaceId}/api/boards:list`, { method: 'POST', headers: auth })
@@ -146,11 +147,12 @@ assert.match((await get('/', user)).headers.get('set-cookie') ?? '', new RegExp(
 const info = await api('mcp:info')
 assert.equal(info.paths.mcpJson, `${base}/mcp/${team.id}`)
 assert.match(info.snippets.mcpClientJson, /"type": "http"/)
-const rpc = (url, bearer, body, headers = {}) =>
+const rpc = (url, bearer, body, headers = {}, signal) =>
   fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${bearer}`, ...headers },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   })
 const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } }
 assert.equal((await rpc(info.paths.mcpJson, 'wrong-token', initialize)).status, 401)
@@ -188,6 +190,10 @@ const viewerCall = async (name, args) =>
 assert.ok(!(await viewerCall('kanbini_list_boards', {})).isError, 'a viewer reads through MCP')
 const refused = await viewerCall('kanbini_batch', { ops: [] })
 assert.ok(refused.isError && /only view/.test(refused.content[0].text), 'a viewer writes nothing through MCP')
+// One request id used twice is that client's mistake (one of the two never gets an answer); everyone else's server stays up.
+const twice = () => rpc(info.paths.mcpJson, info.channel.token, { jsonrpc: '2.0', id: 9, method: 'tools/list' }, mcpSession, AbortSignal.timeout(1000)).catch(() => {})
+await Promise.all([twice(), twice()])
+assert.equal((await get('/login', admin)).status, 303, 'still running')
 assert.equal((await fetch(info.paths.mcpJson, { method: 'DELETE', headers: { authorization: `Bearer ${info.channel.token}`, ...mcpSession } })).status, 200)
 // At most 5 MCP sessions per account: a 6th replaces the oldest.
 const sessionIds = []
