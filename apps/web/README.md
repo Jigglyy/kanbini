@@ -101,14 +101,14 @@ menu under your name, at the right of the header next to Settings:
   or set **No access** to take them out or cancel the invitation.
 - Viewers can't change anything: the server refuses it, and their AI gets
   read-only MCP tools. The header shows **View only** for them.
-- **Vote** on the options in a card: put them in a checklist and press
-  **Vote** above it. Pick the options in the order you like them, best first.
-  One pick is a plain vote, more make a ranking; pick one again to take it
-  out, or use its arrow to move it up. Each option then shows its place and
-  its points: one for every other option someone put it above. Voting stays
-  open, and the card on the board shows how many people voted. Everyone who
-  can change the workspace can vote; viewers see the result. Your own boards
-  have no voting: nobody else is there to vote.
+- **Vote** on the options in a card: put them in a checklist and give each one
+  1 to 5 stars. Until someone votes, the stars show when you point at the
+  checklist; on a phone they always show. Click the same star again to take it
+  back. The **Team** bar is the average of everyone who rated that option, and
+  the option with the highest one is bold. Under the checklist you can open who
+  gave what, and the card on the board shows how many people voted. Voting
+  stays open. Everyone who can change the workspace can vote; viewers see the
+  result. Your own boards have no voting: nobody else is there to vote.
 - **Open** switches between your own boards and your workspaces. **Details**
   shows a workspace's members and what you can do with it:
   - **Rename** (owner or manager).
@@ -233,8 +233,8 @@ open, your token, a JSON snippet and a ready `claude mcp add` command.
 The token works for every workspace you're in, and stops working when your
 account is removed. Changes an AI makes show up live in open browser tabs.
 In a shared workspace, an AI that reads a card also gets the votes on its
-checklists: everyone's order, who hasn't voted yet, and each option's place and
-points. So you can ask it to go with what people picked. It can't vote itself.
+checklists: each option's average, who gave it how many stars, and who hasn't
+voted yet. So you can ask it to go with what people picked. It can't vote itself.
 Each account can have 5 MCP sessions at once; a new one closes the oldest,
 and an idle one stops after an hour.
 

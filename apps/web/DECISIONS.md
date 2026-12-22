@@ -457,7 +457,7 @@ guard against private and local addresses applies either way.
 ## 19. Votes are kept by the gateway, in shared workspaces only
 
 **Problem.** A card often holds a few options (which logo, which name), and
-people who share a workspace want to say which they prefer, and in what order.
+people who share a workspace want to say how much they like each one.
 Kanbini's database has no accounts, so it can't tell one person's vote from
 another's.
 
@@ -465,13 +465,14 @@ another's.
 - **People vote on a checklist's items.** Unlike a list in the description, its
   entries have ids, and both people and an AI can already make one. Version
   0.22.0 voted on whole cards; that's gone, and its votes are ignored.
-- **One ballot per person and checklist:** the items they picked, best first.
-  One item is a plain vote, more are a ranking, so there's one kind of vote.
-- **An item gets a point for every item a voter put it above** (a Borda
-  count, `ranking.ts`). Items left out are below the ones picked. Items nobody
-  picked don't count, so adding one can't change who leads. It's counted when
-  someone looks, over the items there are then, so deleting one needs no
-  clean-up.
+- **Everyone gives each item 1 to 5 stars,** right on its row, and a click
+  saves. Picking a favourite is one click, and rating them all gives an order.
+- **The highest average leads** (`stars.ts`), over the people who rated that
+  item. Each item stands on its own, so adding or deleting one never changes
+  how the others compare. It's counted when someone looks, so deleting one
+  needs no clean-up.
+- **Rankings from 0.23 become stars** when they're read: 5 for the first, 4
+  for the second, down to 1.
 - **The gateway stores ballots** in the workspace folder's `votes.json`, by
   checklist and account id (`votes.ts`). It already knows who is asking and
   what role they have, on every request.
@@ -491,6 +492,8 @@ another's.
   existing event stream.
 
 **Turned down.**
+- **Ranking the items** (0.23): it needed a Vote and a Done button, and points
+  that had to be explained.
 - **A votes table in Kanbini's database:** upstream changes to its schema,
   undo, exports and board files, for a feature the desktop app rules out.
 - **Reading `votes.json` in the MCP server:** also a change to upstream's code,
@@ -500,8 +503,8 @@ another's.
 
 **Cost.** Votes sit outside the database: undo, backups and board exports don't
 include them, and the stdio server run from the Docker host doesn't show them.
-Copying a card leaves them behind. As with any count like this, ranking a new
-option, or deleting one people ranked, can change the order of the others.
+Copying a card leaves them behind. An item one person gave 5 stars is ahead of
+one that ten people gave 4.9 on average; who voted is listed under the checklist.
 
 ---
 

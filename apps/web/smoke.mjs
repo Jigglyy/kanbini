@@ -202,32 +202,32 @@ const toolsList = { jsonrpc: '2.0', id: 5, method: 'tools/list' }
 assert.equal((await rpc(info.paths.mcpJson, info.channel.token, toolsList, { 'mcp-session-id': sessionIds[0] })).status, 404, 'the oldest session was closed')
 assert.equal((await rpc(info.paths.mcpJson, info.channel.token, toolsList, { 'mcp-session-id': sessionIds[5] })).status, 200)
 
-// Votes: members rank a checklist's items. A viewer only sees the result.
+// Votes: members give a checklist's items stars. A viewer only sees them.
 await api('board:mutate', { type: 'checklist.create', cardId: probe.id, name: 'Which logo?' })
 const readProbe = async () => (await api('board:getView', { boardId: teamBoard.id })).lists[0].cards[0]
 const poll = (await readProbe()).checklists[0].id
 for (const text of ['A', 'B', 'C', 'D']) await api('board:mutate', { type: 'checklistItem.create', checklistId: poll, text })
 const option = Object.fromEntries((await readProbe()).checklists[0].items.map((i) => [i.text, i.id]))
-const voteAs = async (auth, order, checklistId = poll) =>
-  (await fetch(`${base}/api/votes:set`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ checklistId, ranking: [...order].map((t) => option[t]) }) })).status
+const voteAs = async (auth, stars, checklistId = poll) =>
+  (await fetch(`${base}/api/votes:set`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ checklistId, stars: Object.fromEntries(Object.entries(stars).map(([t, n]) => [option[t], n])) }) })).status
 const adminName = adminForm.username.toLowerCase()
 const voteEvents = (await fetch(`${base}/api/events`, { headers: user })).body.getReader()
-assert.equal(await voteAs(admin, 'A'), 200)
+assert.equal(await voteAs(admin, { A: 1 }), 200)
 for (let text = ''; !text.includes('votes:changed'); ) text += await readText(voteEvents)
 await voteEvents.cancel()
-assert.equal(await voteAs(admin, 'BCAD'), 200, 'a new ballot replaces the old one')
-assert.equal(await voteAs(admin, 'AA'), 400)
-assert.equal(await voteAs(admin, 'A', '__proto__'), 400)
-assert.equal(await voteAs(user, 'A'), 403, "a viewer can't vote")
-const adminBallot = { by: adminName, ranking: [option.B, option.C, option.A, option.D] }
+assert.equal(await voteAs(admin, { A: 2, B: 5 }), 200, 'a new ballot replaces the old one')
+assert.equal(await voteAs(admin, { A: 6 }), 400)
+assert.equal(await voteAs(admin, { A: 1 }, '__proto__'), 400)
+assert.equal(await voteAs(user, { A: 1 }), 403, "a viewer can't vote")
+const adminBallot = { by: adminName, stars: { [option.A]: 2, [option.B]: 5 } }
 assert.deepEqual(await userApi('votes:get'), { me: userForm.username, canVote: false, voters: [adminName], checklists: { [poll]: [adminBallot] } }, 'but sees the votes')
 assert.equal(await (await fetch(`${base}/w/${userHome}/api/votes:get`, { method: 'POST', headers: user })).json(), null, 'no votes on your own boards')
 // An AI gets them with the card, and the tools say so; not on your own boards.
 const aiRead = async (tool, args) => JSON.parse((await viewerCall(tool, args)).content[0].text)
 const aiCard = async () => (await aiRead('kanbini_get_card', { id: probe.id })).checklists[0]
-assert.deepEqual((await aiCard()).votes, [{ by: adminName, ranking: ['B', 'C', 'A', 'D'] }])
-assert.equal((await aiRead('kanbini_get_board', { boardId: teamBoard.id, detail: 'full' })).lists[0].cards[0].checklists[0].votes.length, 1, 'and with a whole board')
-assert.deepEqual((await aiCard()).items.map((i) => [i.text, i.place, i.points]), [['A', 3, 1], ['B', 1, 3], ['C', 2, 2], ['D', 4, 0]])
+const aiStars = async () => (await aiCard()).items.map((i) => [i.text, i.stars, i.votes])
+assert.deepEqual(await aiStars(), [['A', 2, { [adminName]: 2 }], ['B', 5, { [adminName]: 5 }], ['C', undefined, undefined], ['D', undefined, undefined]])
+assert.equal((await aiRead('kanbini_get_board', { boardId: teamBoard.id, detail: 'full' })).lists[0].cards[0].checklists[0].items[1].stars, 5, 'and with a whole board')
 const explained = async (url, session) => {
   const { tools } = (await (await rpc(url, userToken, { jsonrpc: '2.0', id: 8, method: 'tools/list' }, session)).json()).result
   return tools.filter((t) => /\bvotes?\b/.test(t.description)).map((t) => t.name).sort()
@@ -239,8 +239,8 @@ assert.deepEqual(await explained(ownMcp, { 'mcp-session-id': (await rpc(ownMcp, 
 // Changing a role applies at once, without a new invitation.
 assert.equal((await shareAs(admin, userForm.username, 'editor')).status, 303)
 assert.deepEqual((await aiCard()).notVoted, [userForm.username], 'an AI sees who can still vote')
-assert.equal(await voteAs(user, 'C'), 200, 'an editor votes')
-assert.deepEqual((await aiCard()).items.map((i) => [i.text, i.place, i.points]), [['A', 3, 1], ['B', 2, 3], ['C', 1, 5], ['D', 4, 0]])
+assert.equal(await voteAs(user, { B: 2 }), 200, 'an editor votes')
+assert.deepEqual((await aiStars())[1], ['B', 3.5, { [adminName]: 5, [userForm.username]: 2 }])
 assert.equal((await account(user)).workspace.role, 'editor')
 assert.equal((await account(user)).invites, 0)
 assert.equal((await userMutate(`editor ${stamp}`)).status, 200, 'an editor changes boards')

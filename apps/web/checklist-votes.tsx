@@ -1,130 +1,137 @@
-// Votes on a checklist's items, in shared workspaces only: pick the items in
-// the order you like them. The desktop UI has no accounts, so the web build
-// inserts these (swaps.ts), built from the app's own components.
-import { ArrowUp, ListOrdered } from 'lucide-react'
+// Votes on a checklist's items, in shared workspaces only: everyone gives each
+// item 1 to 5 stars. The desktop UI has no accounts, so the web build inserts
+// these (swaps.ts).
+import { Star, Vote } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useState, useSyncExternalStore } from 'react'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { type Ballot, type Standing, tally } from './ranking'
+import { average, type Ballot, onItems } from './stars'
 import { current, save, subscribe } from './vote-store'
-import type { Votes } from './votes'
 
-type Checklist = { id: string; items: { id: string; text: string }[] }
-const count = (checklist: Checklist, votes: Votes | null) =>
-  tally(checklist.items.map((i) => i.id), votes?.checklists[checklist.id] ?? [])
-
-const SUFFIX: Record<string, string> = { one: 'st', two: 'nd', few: 'rd' }
-const rules = new Intl.PluralRules('en', { type: 'ordinal' })
-const ordinal = (n: number) => `${n}${SUFFIX[rules.select(n)] ?? 'th'}`
+type Item = { id: string; text: string }
+type Checklist = { id: string; items: Item[] }
+const useVotes = () => useSyncExternalStore(subscribe, current)
 
 /** On a card: how many people voted on what's in it, and who on hover. Nothing without votes. */
 export function VoteCount({ card }: { card: { checklists: Checklist[] } }) {
-  const votes = useSyncExternalStore(subscribe, current)
-  const voters = [...new Set(card.checklists.flatMap((c) => count(c, votes).ballots.map((b) => b.by)))]
-  if (voters.length === 0) return null
+  const votes = useVotes()
+  const voters = new Set(
+    card.checklists.flatMap((c) => onItems(c.items.map((i) => i.id), votes?.checklists[c.id] ?? []).map((b) => b.by))
+  )
+  if (voters.size === 0) return null
   return (
-    <span className="flex items-center gap-0.5 text-xs text-muted-foreground" title={`Voted: ${voters.join(', ')}`}>
-      <ListOrdered className="size-3.5" aria-hidden />
-      {voters.length}
+    <span className="flex items-center gap-0.5 text-xs text-muted-foreground" title={`Voted: ${[...voters].join(', ')}`}>
+      <Vote className="size-3.5" aria-hidden />
+      {voters.size}
       <span className="sr-only"> voted</span>
     </span>
   )
 }
 
-type Voting = { ballots: Ballot[]; standings: Map<string, Standing>; mine: string[]; vote?: (ranking: string[]) => void }
+type Voting = { ballots: Ballot[]; best: number; quiet: string; mine: Ballot['stars']; rate?: (itemId: string, stars: number) => void }
 const Voting = createContext<Voting | null>(null)
 
-/** Around a checklist's items: the Vote button, and while it's open, everyone's order. */
+// The two columns, the same on every item and in the heading over them.
+const COLUMNS = 'flex items-center justify-end gap-3'
+const TEAM = 'w-12 shrink-0'
+const YOU = 'flex w-30 shrink-0 justify-center pointer-coarse:w-35'
+
+/** Around a checklist's items: a heading over the votes, and under them who voted. */
 export function ChecklistVotes({ checklist, children }: { checklist: Checklist; children: ReactNode }) {
-  const votes = useSyncExternalStore(subscribe, current)
-  const [open, setOpen] = useState(false)
-  const { ballots, standings } = count(checklist, votes)
-  const mine = ballots.find((b) => b.by === votes?.me)?.ranking ?? []
-  const canVote = votes?.canVote === true && checklist.items.length > 1
-  const vote = (ranking: string[]): void => void save(checklist.id, ranking)
-  const text = (id: string) => checklist.items.find((i) => i.id === id)?.text
-  const label = canVote ? (open ? 'Done' : mine.length ? 'Change vote' : 'Vote') : open ? 'Hide votes' : 'Show votes'
-  const shown = canVote || ballots.length > 0
+  const votes = useVotes()
+  const ids = checklist.items.map((i) => i.id)
+  const ballots = onItems(ids, votes?.checklists[checklist.id] ?? [])
+  if (!votes || ids.length === 0 || (!votes.canVote && ballots.length === 0)) return children
+  const mine = ballots.find((b) => b.by === votes.me)?.stars ?? {}
+  const rate = (itemId: string, stars: number): void => {
+    const { [itemId]: _old, ...others } = mine
+    void save(checklist.id, stars ? { ...others, [itemId]: stars } : others)
+  }
+  // A plain to-do list stays plain until someone votes: with a mouse, the stars show on hover.
+  const quiet = ballots.length
+    ? ''
+    : 'transition-opacity pointer-fine:opacity-0 group-hover/votes:opacity-100 group-has-focus-visible/votes:opacity-100'
   return (
-    <Voting.Provider value={{ ballots, standings, mine, vote: open && canVote ? vote : undefined }}>
-      {shown && (
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <ListOrdered className="size-3.5" aria-hidden />
-              {label}
-            </Button>
-            {ballots.length > 0 && (
-              <span className="tabular-nums">
-                {ballots.length} of {votes?.voters.length} voted
-              </span>
-            )}
-          </div>
-          {open && canVote && (
-            <p>Pick your favorite. To rank more, keep picking in order, best first. Pick one again to take it out. It saves as you go.</p>
-          )}
+    <Voting.Provider
+      value={{ ballots, best: Math.max(...ids.map((id) => average(id, ballots))), quiet, mine, rate: votes.canVote ? rate : undefined }}
+    >
+      <div className="group/votes flex flex-col">
+        <div className={cn(COLUMNS, 'px-1 text-xs text-muted-foreground', quiet)} aria-hidden>
+          {ballots.length > 0 && <span className={TEAM}>Team</span>}
+          {votes.canVote && <span className={YOU}>You</span>}
         </div>
-      )}
-      {children}
-      {shown && open && (
-        <div aria-live="polite" className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {ballots.map(({ by, ranking }) => (
-            <p key={by} className="wrap-anywhere">
-              <span className="font-medium text-foreground">{by}</span>: {ranking.map(text).join(' > ')}
-            </p>
-          ))}
-          {ballots.length > 0 && <p>An option gets a point for every other one someone put it above. Options nobody picked don't count.</p>}
-        </div>
-      )}
+        {children}
+        {ballots.length > 0 && (
+          <details className="px-1 pt-1 text-xs text-muted-foreground">
+            <summary className="w-fit cursor-pointer hover:text-foreground">
+              {ballots.length} of {votes.voters.length} voted
+            </summary>
+            {ballots.map(({ by, stars }) => (
+              <p key={by} className="pt-1 wrap-anywhere">
+                <span className="font-medium text-foreground">{by}</span>:{' '}
+                {checklist.items
+                  .filter((i) => stars[i.id])
+                  .sort((a, b) => stars[b.id]! - stars[a.id]!)
+                  .map((i) => `${i.text} ${stars[i.id]}`)
+                  .join(', ')}
+              </p>
+            ))}
+          </details>
+        )}
+      </div>
     </Voting.Provider>
   )
 }
 
-/** On one item: its result, or while voting, the buttons that place it in your order. */
-export function ItemVotes({ item }: { item: Checklist['items'][number] }) {
+/** On one item: the team's average, and your own stars to set. */
+export function ItemVotes({ item }: { item: Item }) {
   const voting = useContext(Voting)
-  const standing = voting?.standings.get(item.id)
-  if (!voting || !standing) return null
-  const { ballots, mine, vote } = voting
-  if (vote) {
-    const at = mine.indexOf(item.id)
-    const label = at < 0 ? 'Pick' : `Your ${ordinal(at + 1)}`
-    const others = mine.filter((id) => id !== item.id)
-    return (
-      <span className="-mt-1 flex shrink-0 items-center gap-1">
-        {/* Never `disabled` for the 1st: that would drop the keyboard focus it just moved up with. */}
-        {at >= 0 && mine.length > 1 && (
-          <button
-            type="button"
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground aria-disabled:opacity-30"
-            aria-disabled={at === 0}
-            aria-label={`Move up: ${item.text}`}
-            onClick={() => at > 0 && vote([...others.slice(0, at - 1), item.id, ...others.slice(at - 1)])}
-          >
-            <ArrowUp className="size-4" aria-hidden />
-          </button>
-        )}
-        <Button
-          variant={at < 0 ? 'outline' : 'default'}
-          size="sm"
-          disabled={item.id.startsWith('tmp-')} // just typed, not on the server yet
-          aria-pressed={at >= 0}
-          aria-label={`${label}: ${item.text}`}
-          onClick={() => vote(at < 0 ? [...mine, item.id] : others)}
-        >
-          {label}
-        </Button>
-      </span>
-    )
-  }
-  if (ballots.length === 0) return null
-  const { place, points } = standing
+  const [hovered, setHovered] = useState(0)
+  if (!voting) return null
+  const { ballots, best, quiet, mine, rate } = voting
+  const team = average(item.id, ballots)
+  const yours = mine[item.id] ?? 0
   return (
-    <span
-      className={cn('shrink-0 text-xs leading-5 tabular-nums', place === 1 ? 'font-medium text-foreground' : 'text-muted-foreground')}
-    >
-      {points > 0 && `${ordinal(place)} · `}
-      {points} {points === 1 ? 'pt' : 'pts'}
-    </span>
+    <div className={cn(COLUMNS, 'min-h-6 w-full sm:-my-0.5 sm:w-auto', quiet)}>
+      {ballots.length > 0 && (
+        <span className={TEAM} title={team ? `${team} of 5 stars` : 'No stars yet'} data-leads={team > 0 && team === best ? '' : undefined}>
+          <svg className="block h-1.5 w-full rounded-full bg-foreground/15" aria-hidden>
+            <rect width={`${team * 20}%`} height="100%" className={team === best ? 'fill-foreground' : 'fill-muted-foreground'} />
+          </svg>
+          <span className="sr-only">{team ? `Team: ${team} of 5 stars` : 'Team: no stars yet'}</span>
+        </span>
+      )}
+      {rate && (
+        <span role="radiogroup" aria-label={`Your stars for ${item.text}`} className={YOU} onPointerLeave={() => setHovered(0)}>
+          {[1, 2, 3, 4, 5].map((n) => (
+            <label
+              key={n}
+              title={n === yours ? 'Click again to clear' : undefined}
+              className="relative cursor-pointer rounded p-1 has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-default pointer-coarse:p-1.5"
+              onPointerEnter={(e) => e.pointerType === 'mouse' && setHovered(n)}
+            >
+              <input
+                type="radio"
+                name={`stars-${item.id}`}
+                className="sr-only"
+                aria-label={`${n} of 5`}
+                checked={n === yours}
+                disabled={item.id.startsWith('tmp-')} // just typed, not on the server yet
+                onChange={() => rate(item.id, n)}
+                onClick={() => {
+                  setHovered(0) // or the preview would hide what the click did
+                  if (n === yours) rate(item.id, 0)
+                }}
+                onKeyUp={(e) => {
+                  if (e.key !== ' ' || n !== yours) return
+                  e.preventDefault() // browsers don't click a chosen radio button for Space
+                  rate(item.id, 0)
+                }}
+              />
+              <Star className={cn('size-4', n <= (hovered || yours) ? 'fill-primary text-primary' : 'text-muted-foreground')} aria-hidden />
+            </label>
+          ))}
+        </span>
+      )}
+    </div>
   )
 }
