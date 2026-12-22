@@ -11,7 +11,7 @@ export const WEB_SWAPS: Record<string, Swap[]> = {
   'App.tsx': [
     [/<Settings className="size-4" \/>\s*<\/button>\s*<\/Tooltip>/, (button) => `${button}\n<KanbiniAccountMenu />`]
   ],
-  // Votes in shared workspaces: people rank a checklist's items, and a card
+  // Votes in shared workspaces: people rate a checklist's items, and a card
   // (at rest and while dragged) shows how many did.
   'components/board.tsx': [
     ["import { PriorityBadge } from './priority'", (line) => `${line}\nimport { VoteCount } from '../../../web/checklist-votes'`],
@@ -20,7 +20,9 @@ export const WEB_SWAPS: Record<string, Swap[]> = {
   'components/checklists.tsx': [
     ["import { Tooltip } from './ui/tooltip'", (line) => `${line}\nimport { ChecklistVotes, ItemVotes } from '../../../web/checklist-votes'`],
     [/<ul className="flex flex-col gap-0\.5">[\s\S]*?<\/ul>/, (items) => `<ChecklistVotes checklist={checklist}>\n${items}\n</ChecklistVotes>`],
-    ['{/* Locked board: no text edit, no delete. */}', (comment) => `{!editing && <ItemVotes item={item} />}\n${comment}`]
+    // On a phone the votes wrap to their own line under the item. The leading item is bold.
+    ['<li className="group/item flex ', (li) => `${li}flex-wrap has-data-leads:font-semibold `],
+    ['</li>', (end) => `{!editing && <ItemVotes item={item} />}\n${end}`]
   ],
   'components/app-settings.tsx': [
     // No window or tray in a browser, and no vault folder on the server.

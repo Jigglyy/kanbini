@@ -699,7 +699,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
   if (req.method === 'POST' && channel === 'votes:set') {
     const ballot = await readBody(req).then(JSON.parse).catch(() => null)
-    if (!setVote(space, user, ballot?.checklistId, ballot?.ranking)) return send(res, 400, "That vote couldn't be saved.")
+    if (!setVote(space, user, ballot?.checklistId, ballot?.stars)) return send(res, 400, "That vote couldn't be saved.")
     // Tell the open tabs. The vote is saved either way, so a failure here isn't the voter's.
     void appFor(space)
       .then((socketPath) => request({ socketPath, path: '/api/votes:changed', method: 'POST' }, (r) => r.resume()).on('error', () => {}).end())
