@@ -622,7 +622,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   let space = ctx.space
   // A tab pins the workspace it loaded with: bridge.ts prefixes its calls with
   // /w/<id>, so switching workspace in one tab never redirects another tab's edits.
-  const pinned = /^\/w\/([0-9a-f]{16})(\/.*)$/.exec(path)
+  // Not a second slash: the app would read `//x/api/...` as a host and then /api/...,
+  // a path the checks below never saw.
+  const pinned = /^\/w\/([0-9a-f]{16})(\/(?!\/).*)$/.exec(path)
   if (pinned) {
     const tabSpace = spaceFor(user, pinned[1])
     if (!tabSpace) return send(res, 410, "You're no longer in that workspace.")
@@ -709,6 +711,9 @@ const server = createServer((req, res) => {
     else res.destroy()
   })
 }).listen(port, () => console.log(`[gateway] Kanbini web edition on http://0.0.0.0:${port}`))
+
+// One client's failed send (say, an MCP answer nobody waits for) must not end the server for everyone.
+process.on('unhandledRejection', (err) => console.error('[gateway] unhandled', err))
 
 // Each app writes its export and daily backup on SIGTERM; wait for them.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
