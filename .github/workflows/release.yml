@@ -19,7 +19,8 @@ name: Release
 # (postpackage) and then boots the PACKAGED app in launch-smoke mode, so a
 # release can't ship a build whose native binding or migrations don't load
 # on that platform. The `publish` job then creates one GitHub Release
-# with all six files. The tag MUST start with `v` (e.g. v1.0.0); the
+# with the Windows and Linux files, and `publish-mac` adds the .dmg when
+# its build is done. The tag MUST start with `v` (e.g. v1.0.0); the
 # version after the `v` is written into apps/desktop/package.json before
 # packaging so the artifact filenames and the release tag stay in
 # lockstep (electron-builder reads the version from package.json, not the
@@ -56,7 +57,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       # Let every platform finish so one run reports every failure; the
-      # publish job still needs all three to pass.
+      # publish job still needs both to pass.
       fail-fast: false
       matrix:
         include:
@@ -68,12 +69,6 @@ jobs:
               apps/desktop/release/Kanbini-*-win-*-portable.zip
               apps/desktop/release/Kanbini-*-win-*-portable-single-file.exe
             app: apps/desktop/release/win-unpacked/Kanbini.exe
-          - name: macOS
-            os: macos-latest
-            artifact: kanbini-macos
-            files: |
-              apps/desktop/release/Kanbini-*-mac-universal.dmg
-            app: apps/desktop/release/mac-universal/Kanbini.app/Contents/MacOS/Kanbini
           - name: Linux
             os: ubuntu-latest
             artifact: kanbini-linux
@@ -81,7 +76,7 @@ jobs:
               apps/desktop/release/Kanbini-*-linux-x86_64.AppImage
               apps/desktop/release/Kanbini-*-linux-amd64.deb
             app: apps/desktop/release/linux-unpacked/kanbini
-    steps:
+    steps: &build-steps
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -196,8 +191,24 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
 
-  # On a tag push, publish ONE GitHub Release with every platform's files
-  # once all three builds passed. --generate-notes builds the changelog
+  # The same build on a Mac, as its own job: a Mac runner can take long to
+  # get, and that shouldn't hold up the other platforms' release.
+  build-mac:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            artifact: kanbini-macos
+            files: |
+              apps/desktop/release/Kanbini-*-mac-universal.dmg
+            app: apps/desktop/release/mac-universal/Kanbini.app/Contents/MacOS/Kanbini
+    steps: *build-steps
+
+  # On a tag push, publish ONE GitHub Release with the Windows and Linux
+  # files once both builds passed. --generate-notes builds the changelog
   # from commits/PRs since the previous tag, and --notes prepends
   # .github/release-downloads.md (which file is which - users couldn't
   # tell the portable .zip from GitHub's own "Source code" zips). The
@@ -228,7 +239,6 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           W=dist/kanbini-windows
-          M=dist/kanbini-macos
           L=dist/kanbini-linux
           NOTES="$(sed "s/{{VERSION}}/$VERSION/g" .github/release-downloads.md)"
           if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
@@ -249,7 +259,34 @@ jobs:
           upload "$W/Kanbini Setup $VERSION.exe#Kanbini.Setup.$VERSION.exe (Windows installer)"
           upload "$W/Kanbini-$VERSION-win-x64-portable.zip#Kanbini-$VERSION-win-x64-portable.zip (Windows portable folder)"
           upload "$W/Kanbini-$VERSION-win-x64-portable-single-file.exe#Kanbini-$VERSION-win-x64-portable-single-file.exe (Windows portable, one file)"
-          upload "$M/Kanbini-$VERSION-mac-universal.dmg#Kanbini-$VERSION-mac-universal.dmg (macOS, Apple Silicon + Intel)"
           upload "$L/Kanbini-$VERSION-linux-x86_64.AppImage#Kanbini-$VERSION-linux-x86_64.AppImage (Linux AppImage)"
           upload "$L/Kanbini-$VERSION-linux-amd64.deb#Kanbini-$VERSION-linux-amd64.deb (Debian / Ubuntu)"
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+
+  # Adds the Mac file to that Release. If the Mac build fails or is
+  # cancelled, re-run it: this job follows and completes the Release.
+  publish-mac:
+    name: Add the macOS file to the Release
+    needs: [build-mac, publish]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the Mac file
+        uses: actions/download-artifact@v4
+        with:
+          name: kanbini-macos
+          path: dist
+
+      - name: Upload it to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # Retried like the uploads above.
+        run: |
+          FILE="Kanbini-${GITHUB_REF_NAME#v}-mac-universal.dmg"
+          for attempt in 1 2 3 4; do
+            gh release upload "$GITHUB_REF_NAME" "dist/$FILE#$FILE (macOS, Apple Silicon + Intel)" --clobber && exit 0
+            echo "Upload attempt $attempt failed"
+            sleep $((attempt * 20))
+          done
+          exit 1

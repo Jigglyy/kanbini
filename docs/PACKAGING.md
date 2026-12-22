@@ -557,7 +557,9 @@ GitHub Actions runs typecheck + the unit-test suite on pull requests
 typecheck + tests, `package` (with its postpackage payload check) and
 a launch smoke of the PACKAGED app (`KANBINI_LAUNCH_SMOKE=1`; on macOS
 the Intel half of the universal app runs under Rosetta too). A tag push
-then publishes one Release with all six files; a manual
+then publishes one Release with the Windows and Linux files, and the
+`.dmg` is added when the Mac build is done, so a slow Mac runner doesn't
+hold up the rest; a manual
 `workflow_dispatch` run (`gh workflow run release.yml --ref <branch>`)
 builds everything as run artifacts without publishing. The e2e suite
 is still local-only; a commented-out job in ci.yml shows how to add it.
