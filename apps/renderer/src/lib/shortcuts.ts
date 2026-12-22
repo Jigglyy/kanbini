@@ -389,10 +389,13 @@ export function actionFromEvent(
  *  actions you actually own get a handler; everything else is a
  *  no-op pass-through (someone else's hook can still catch it). Skips
  *  events from text inputs / contenteditable so typing in a card
- *  title doesn't fire shortcuts. */
+ *  title doesn't fire shortcuts. `behindOverlays: false` also leaves
+ *  the keys to an open dialog or menu: there Enter presses its button,
+ *  and Delete must not remove the card behind it. */
 export function useShortcutDispatch(
   bindings: Record<ActionId, Binding[]>,
-  handlers: Partial<Record<ActionId, (e: KeyboardEvent) => void>>
+  handlers: Partial<Record<ActionId, (e: KeyboardEvent) => void>>,
+  { behindOverlays = true }: { behindOverlays?: boolean } = {}
 ): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -401,10 +404,17 @@ export function useShortcutDispatch(
       if (!id) return
       const handler = handlers[id]
       if (!handler) return
+      // The selection bar is an overlay too, but it covers nothing: shortcuts work next to it.
+      if (
+        !behindOverlays &&
+        document.querySelector('[role="dialog"], [data-overlay]:not([data-overlay="selection-bar"])')
+      ) {
+        return
+      }
       // The handler decides whether to preventDefault - most do.
       handler(e)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [bindings, handlers])
+  }, [bindings, handlers, behindOverlays])
 }
