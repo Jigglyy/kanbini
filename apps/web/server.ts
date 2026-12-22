@@ -55,6 +55,8 @@ const events = new Set<ServerResponse>()
 windowListeners.add((channel, payload) => {
   for (const res of events) res.write(`event: ${channel}\ndata: ${JSON.stringify(payload)}\n\n`)
 })
+// The gateway keeps the votes (votes.ts) and calls this after one, so every open tab refetches them.
+handlers.set('votes:changed', () => windowListeners.forEach((fn) => fn('votes:changed', null)))
 // Cloudflare drops a response idle for 100 s.
 setInterval(() => events.forEach((res) => res.write(': ping\n\n')), 25_000).unref()
 

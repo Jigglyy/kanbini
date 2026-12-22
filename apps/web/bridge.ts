@@ -17,7 +17,7 @@ function leave(to: string): Promise<never> {
   return new Promise(() => {})
 }
 
-async function call(channel: string, arg?: unknown, file?: File): Promise<any> {
+export async function call(channel: string, arg?: unknown, file?: File): Promise<any> {
   // location.origin: fetch rejects URLs that inherit user:pass@ from the page URL.
   const res = await fetch(`${location.origin}${base}/api/${channel}`, {
     method: 'POST',
@@ -74,7 +74,7 @@ const unavailable = (what: string) => async () => {
 
 const changeListeners = new Set<(e: unknown) => void>()
 let connectedBefore = false
-const events = new EventSource(`${base}/api/events`)
+export const events = new EventSource(`${base}/api/events`)
 events.addEventListener(IPC.changed, (e) =>
   changeListeners.forEach((cb) => cb(JSON.parse((e as MessageEvent).data)))
 )

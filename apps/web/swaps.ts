@@ -11,6 +11,16 @@ export const WEB_SWAPS: Record<string, Swap[]> = {
   'App.tsx': [
     [/<Settings className="size-4" \/>\s*<\/button>\s*<\/Tooltip>/, (button) => `${button}\n<KanbiniAccountMenu />`]
   ],
+  // Votes in shared workspaces: the count on a card (at rest and while
+  // dragged), the Vote button in its detail.
+  'components/board.tsx': [
+    ["import { PriorityBadge } from './priority'", (line) => `${line}\nimport { VoteCount } from '../../../web/card-votes'`],
+    [/<PriorityBadge card=\{card\} \/>/g, (badge) => `${badge}\n<VoteCount cardId={card.id} />`]
+  ],
+  'components/card-detail.tsx': [
+    ["import { PriorityBadge } from './priority'", (line) => `${line}\nimport { VoteButton } from '../../../web/card-votes'`],
+    ['<CardNumberCopy number={card.number} />', (button) => `<VoteButton cardId={card.id} />\n${button}`]
+  ],
   'components/app-settings.tsx': [
     // No window or tray in a browser, and no vault folder on the server.
     [/,\s*\{ id: 'window', label: 'Window' \}/, ''],

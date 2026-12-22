@@ -58,6 +58,7 @@ import {
 import { crossSite, VIEW_ONLY, VIEWER_CHANNELS, VIEWER_TOOLS } from './access'
 import { limitFor, MAX_MCP } from './limits'
 import * as pages from './pages'
+import { setVote, votesFor } from './votes'
 
 const port = Number(process.env['PORT'] ?? 8080)
 // The repo (or /app in the image): the app's code, which each app process may read.
@@ -170,7 +171,7 @@ function startSession(req: IncomingMessage, res: ServerResponse, user: User, rem
 const viaProxy = (req: IncomingMessage) =>
   ['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'forwarded'].some((h) => h in req.headers)
 
-async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
+async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
@@ -179,8 +180,9 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams> {
     chunks.push(chunk as Buffer)
   }
   // Decoded once, whole: a character split across two chunks stays intact.
-  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'))
+  return Buffer.concat(chunks).toString('utf8')
 }
+const readForm = async (req: IncomingMessage) => new URLSearchParams(await readBody(req))
 
 function redirect(res: ServerResponse, location: string): void {
   res.writeHead(303, { location })
@@ -641,6 +643,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // The IPC channel an /api/ call names, decoded the way the app decodes it.
   const channel = path.startsWith('/api/') ? decodeURIComponent(path.slice('/api/'.length)) : undefined
   if (channel === 'mcp:info') return send(res, 200, JSON.stringify(mcpInfo(req, user, space)), 'application/json')
+  if (channel === 'votes:get') return send(res, 200, JSON.stringify(votesFor(space, user)), 'application/json')
   // Link previews make the server fetch pages from the internet, so the
   // admin decides; the in-app setting alone lives in each person's browser.
   if (channel === 'linkPreview:create' && !store.linkPreviews) {
@@ -673,6 +676,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Viewers read; the server refuses their changes (the UI alone wouldn't stop a script).
   if (req.method === 'POST' && channel !== undefined && !canEdit(space, user.id) && !VIEWER_CHANNELS.has(channel)) {
     return send(res, 403, VIEW_ONLY)
+  }
+  if (req.method === 'POST' && channel === 'votes:set') {
+    const vote = await readBody(req).then(JSON.parse).catch(() => null)
+    if (!setVote(space, user, vote?.cardId, vote?.vote)) return send(res, 400, "That vote couldn't be saved.")
+    // Tell the open tabs. The vote is saved either way, so a failure here isn't the voter's.
+    void appFor(space)
+      .then((socketPath) => request({ socketPath, path: '/api/votes:changed', method: 'POST' }, (r) => r.resume()).on('error', () => {}).end())
+      .catch(() => {})
+    return send(res, 200, JSON.stringify(votesFor(space, user)), 'application/json')
   }
   if (path.startsWith('/api/') && Number(req.headers['content-length'] ?? 0) > limitFor(req.headers)) {
     // Refused here, before any of it reaches the app (see limits.ts).
