@@ -9,6 +9,35 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.23.0] - 2026-12-23
+
+If you host the web edition for other people, update it: the first two
+fixes close holes in it. The desktop app is unchanged.
+
+### Fixed
+
+- **Web edition: a viewer could change boards.** Someone with view-only
+  access to a workspace could get past that limit with a specially written
+  request, and use link previews when the admin had turned them off. It
+  took a signed-in member of that workspace. (#10, by Sturdzza)
+- **Web edition: one AI client could stop the server for everyone** by
+  using the same request id twice. (#10, by Sturdzza)
+
+### Changed
+
+- **Web edition: vote on the options in a card, not on the card.** In a
+  shared workspace, put the options in a checklist and press **Vote** above
+  it. Pick one, or keep picking to rank them, best first. Each option shows
+  its place and points, and the card shows how many people voted. Viewers
+  see the result. This replaces the votes on whole cards from 0.22.0, which
+  are no longer shown. (#11, by Sturdzza)
+
+### Added
+
+- **Web edition: an AI connected to a shared workspace sees the votes**
+  when it reads a card: everyone's order, who hasn't voted yet, and each
+  option's place and points. It can't vote itself. (#11, by Sturdzza)
+
 ## [0.22.0] - 2026-12-22
 
 ### Added
