@@ -9,6 +9,16 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.23.1] - 2026-12-23
+
+### Fixed
+
+- **Keys pressed in an open card no longer act on the board behind it.**
+  With one of the card's buttons focused, Delete deleted the whole card
+  without asking, Space marked it complete, and Enter did nothing. Now
+  the board's shortcuts wait until the card or menu is closed. (#12, by
+  Sturdzza)
+
 ## [0.23.0] - 2026-12-23
 
 If you host the web edition for other people, update it: the first two
