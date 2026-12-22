@@ -196,8 +196,23 @@ const toolsList = { jsonrpc: '2.0', id: 5, method: 'tools/list' }
 assert.equal((await rpc(info.paths.mcpJson, info.channel.token, toolsList, { 'mcp-session-id': sessionIds[0] })).status, 404, 'the oldest session was closed')
 assert.equal((await rpc(info.paths.mcpJson, info.channel.token, toolsList, { 'mcp-session-id': sessionIds[5] })).status, 200)
 
+// Votes: members vote on a workspace's cards, once each. A viewer only sees them.
+const voteAs = (auth, vote, cardId = probe.id) =>
+  fetch(`${base}/api/votes:set`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ cardId, vote }) })
+const adminName = adminForm.username.toLowerCase()
+const voteEvents = (await fetch(`${base}/api/events`, { headers: user })).body.getReader()
+await voteAs(admin, true)
+for (let text = ''; !text.includes('votes:changed'); ) text += await readText(voteEvents)
+await voteEvents.cancel()
+assert.deepEqual((await (await voteAs(admin, true)).json()).cards, { [probe.id]: { voters: [adminName], mine: true } }, 'voting twice counts once')
+assert.equal((await voteAs(admin, true, '__proto__')).status, 400)
+assert.equal((await voteAs(user, true)).status, 403, "a viewer can't vote")
+assert.deepEqual(await userApi('votes:get'), { canVote: false, cards: { [probe.id]: { voters: [adminName], mine: false } } }, 'but sees the votes')
+assert.equal(await (await fetch(`${base}/w/${userHome}/api/votes:get`, { method: 'POST', headers: user })).json(), null, 'no votes on your own boards')
+
 // Changing a role applies at once, without a new invitation.
 assert.equal((await shareAs(admin, userForm.username, 'editor')).status, 303)
+assert.equal((await (await voteAs(user, true)).json()).cards[probe.id].voters.length, 2, 'an editor votes')
 assert.equal((await account(user)).workspace.role, 'editor')
 assert.equal((await account(user)).invites, 0)
 assert.equal((await userMutate(`editor ${stamp}`)).status, 200, 'an editor changes boards')
@@ -234,6 +249,7 @@ assert.doesNotMatch(await (await get('/workspaces', admin)).text(), />Temp</)
 // The owner takes the user out (no access), and they land back on their own boards.
 assert.equal((await shareAs(admin, userForm.username, 'none')).status, 303)
 assert.equal((await account(user)).workspace.id, userHome)
+assert.deepEqual((await api('votes:get')).cards[probe.id].voters, [adminName], "someone who left doesn't count")
 assert.ok(!(await userApi('boards:list')).some((b) => b.name === `team ${stamp}`))
 assert.equal((await workspacesAs(user, { action: 'switch', id: team.id })).status, 403)
 assert.equal((await pinnedList(user, team.id)).status, 410, 'a tab still on the workspace is turned away')

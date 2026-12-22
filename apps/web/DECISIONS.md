@@ -453,6 +453,34 @@ server never fetches anything. When it's on, each person still opts in
 from their own Kanbini settings, as on the desktop. The desktop app's
 guard against private and local addresses applies either way.
 
+## 19. Votes are kept by the gateway, in shared workspaces only
+
+**Problem.** People who share a workspace want to say which cards matter to
+them. Kanbini's database has no accounts, so it can't tell one person's vote
+from another's.
+
+**Decision.**
+- **One vote per person and card,** in any shared workspace. An account's own
+  boards, like the desktop app, have one person, so there's no voting.
+- **The gateway stores them** in the workspace folder's `votes.json`: account
+  ids per card id (`votes.ts`). It already knows who is asking and what role
+  they have, on every request.
+- **Viewers see votes but can't vote.** "Viewers can't change anything" stays
+  true, through the same server check as every other change.
+- **Only current members count.** The names come from the member list when
+  someone looks, so removing a person takes their votes off.
+- **The UI is two guarded swaps** (decision 3): a count on the card, a button
+  in its detail. A vote reaches the other open tabs over the existing event
+  stream.
+
+**Turned down.**
+- **A votes table in Kanbini's database:** upstream changes to its schema,
+  undo, exports and board files, for a feature the desktop app rules out.
+- **Voting on comments and checklist items:** cards are what a board ranks.
+
+**Cost.** Votes sit outside the database: undo, backups, board exports and MCP
+don't include them.
+
 ---
 
 ## Known limits and next steps

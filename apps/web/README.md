@@ -101,6 +101,10 @@ menu under your name, at the right of the header next to Settings:
   or set **No access** to take them out or cancel the invitation.
 - Viewers can't change anything: the server refuses it, and their AI gets
   read-only MCP tools. The header shows **View only** for them.
+- **Vote** on a card from its detail; press it again to take your vote back.
+  The card shows how many people voted, and who when you hover the number.
+  Everyone who can change the workspace gets one vote per card; viewers see
+  the votes. Your own boards have no voting: nobody else is there to vote.
 - **Open** switches between your own boards and your workspaces. **Details**
   shows a workspace's members and what you can do with it:
   - **Rename** (owner or manager).
@@ -179,7 +183,8 @@ Everything lives in the `kanbini-data` volume (`/data` in the container):
   workspace's. Each has the SQLite file, attachments, a plain-text export
   written on every `docker stop`, daily backups (last 7 days) that
   Settings > Backup & restore can restore, and the app's socket and temp
-  folder.
+  folder. A workspace's votes are in its `votes.json`, which backups and
+  board exports leave out; restoring a backup keeps the votes.
 
 Uploads are limited to 100 MB per file and other requests to 5 MB, so one
 account can't fill the disk. Larger ones get "too large" (413).
