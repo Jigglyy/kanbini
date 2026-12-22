@@ -9,6 +9,17 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.22.0] - 2026-12-22
+
+### Added
+
+- **Web edition: vote on cards in a shared workspace.** Open a card and
+  press **Vote**; press it again to take your vote back. The card shows
+  how many people voted, and who when you hover the number. Everyone who
+  can change the workspace gets one vote per card, and viewers see the
+  votes. Backups and board exports leave votes out. The desktop app is
+  unchanged. (#9, by Sturdzza)
+
 ## [0.21.0] - 2026-12-09
 
 ### Changed
