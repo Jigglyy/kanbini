@@ -2,7 +2,7 @@
 // signed in, the open workspace, and the gateway's pages. The desktop UI has
 // no accounts, so the web build inserts this into App.tsx (vite.config.ts),
 // built from the app's own components.
-import { ChevronDown, LayoutGrid, LogOut, Shield, UserRound } from 'lucide-react'
+import { ChevronDown, KeyRound, LayoutGrid, LogOut, Shield, UserRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Popover } from '@/components/ui/popover'
@@ -73,6 +73,12 @@ export function AccountMenu() {
               <LayoutGrid className="size-4" />
               Workspaces
               <InviteCount count={account.invites} />
+            </a>
+          </Button>
+          <Button asChild variant="ghost" size="sm" className="justify-start">
+            <a href="/security">
+              <KeyRound className="size-4" />
+              Password and 2FA
             </a>
           </Button>
           {account.admin && (

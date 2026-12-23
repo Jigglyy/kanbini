@@ -158,16 +158,32 @@ export function loginCode(res: ServerResponse, status: number, error = ''): void
   )
 }
 
+// Setting up an authenticator app: the QR code, the same key as text, and a first code.
+function authenticatorSetup(secret: string, codeAttrs = ''): string {
+  const link = `otpauth://totp/Kanbini?secret=${secret}&issuer=Kanbini`
+  return `<p class="text-sm text-muted-foreground">Scan this with your authenticator app, or type in the key below it.</p>
+        <figure class="justify-self-center rounded-md bg-white p-2" aria-label="QR code for your authenticator app">${renderSVG(link).replace('<svg ', '<svg class="size-36" ')}</figure>
+        <div class="grid justify-items-center gap-1.5 text-center">
+          <code class="select-all text-balance font-mono text-sm tracking-wide text-foreground">${secret.match(/.{1,4}/g)!.join(' ')}</code>
+          <a href="${link}" class="${LINK} text-sm">Open in authenticator app</a>
+        </div>
+        ${field('code', 'Code from the app', codeInput(INPUT, codeAttrs))}`
+}
+// Keep the key across a failed submit, so a code already scanned still works.
+const keptOrNewSecret = (given: string | null | undefined): string =>
+  given && validSecret(given) ? given : base32Encode(randomBytes(20))
+
+const newPasswordFields = (label: string) =>
+  field('password', label, `<input id="password" name="password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}" class="${INPUT}" aria-describedby="password-hint" required>`, `At least ${MIN_PASSWORD} characters.`) +
+  field('confirm', `Repeat ${label.toLowerCase()}`, `<input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}" class="${INPUT}" required>`)
+
 export function register(
   res: ServerResponse,
   status: number,
   opts: { first: boolean; error?: string; form?: URLSearchParams }
 ): void {
   const form = opts.form ?? new URLSearchParams()
-  // Keep the key across a failed submit, so a code already scanned still works.
-  const given = form.get('secret')
-  const secret = validSecret(given) ? given : base32Encode(randomBytes(20))
-  const link = `otpauth://totp/Kanbini?secret=${secret}&issuer=Kanbini`
+  const secret = keptOrNewSecret(form.get('secret'))
   authPage(
     res,
     status,
@@ -181,8 +197,7 @@ export function register(
     ${errorBox(opts.error)}
     ${opts.first ? '' : field('invite', 'Invite code', `<input id="invite" name="invite" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(form.get('invite') ?? '')}" class="${INPUT}" aria-describedby="invite-hint" required>`, 'Ask the person who runs this Kanbini.')}
     ${field('username', 'User name', `<input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[A-Za-z0-9._\\-]{3,32}" maxlength="32" value="${esc(form.get('username') ?? '')}" class="${INPUT}" aria-describedby="username-hint" required${opts.first ? ' autofocus' : ''}>`, '3 to 32 letters, digits, dots, dashes or underscores.')}
-    ${field('password', 'Password', `<input id="password" name="password" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}" class="${INPUT}" aria-describedby="password-hint" required>`, `At least ${MIN_PASSWORD} characters.`)}
-    ${field('confirm', 'Repeat password', `<input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="${MIN_PASSWORD}" class="${INPUT}" required>`)}
+    ${newPasswordFields('Password')}
     <div class="rounded-md border border-border transition-colors has-[#twofa:checked]:border-primary/50">
       <label for="twofa" class="flex cursor-pointer items-start gap-3 rounded-md p-3 transition-colors hover:bg-muted/50">
         <input type="checkbox" name="twofa" id="twofa" value="1" class="mt-0.5 size-4 shrink-0 accent-primary"${form.get('twofa') ? ' checked' : ''}>
@@ -192,13 +207,7 @@ export function register(
         </span>
       </label>
       <div class="hidden gap-4 border-t border-border p-4 group-has-[#twofa:checked]:grid">
-        <p class="text-sm text-muted-foreground">Scan this with your authenticator app, or type in the key below it.</p>
-        <figure class="justify-self-center rounded-md bg-white p-2" aria-label="QR code for your authenticator app">${renderSVG(link).replace('<svg ', '<svg class="size-36" ')}</figure>
-        <div class="grid justify-items-center gap-1.5 text-center">
-          <code class="select-all text-balance font-mono text-sm tracking-wide text-foreground">${secret.match(/.{1,4}/g)!.join(' ')}</code>
-          <a href="${link}" class="${LINK} text-sm">Open in authenticator app</a>
-        </div>
-        ${field('code', 'Code from the app', codeInput(INPUT))}
+        ${authenticatorSetup(secret)}
       </div>
     </div>
     <input type="hidden" name="secret" value="${secret}">
@@ -298,6 +307,58 @@ export function admin(
   </div>`,
     backToBoards,
     true
+  )
+}
+
+const SECURITY_DONE: Record<string, string> = {
+  password: 'Password changed. Your other browsers are signed out.',
+  '2fa-on': '2FA is on. Your other browsers are signed out.',
+  '2fa-off': '2FA is off.',
+  'mcp-token': 'The old token no longer works. Copy the new one from Settings > MCP into your AI apps.',
+  'sign-out': 'Your other browsers are signed out.'
+}
+
+/** Your own password, 2FA, MCP token and sign-ins. */
+export function security(
+  res: ServerResponse,
+  status: number,
+  opts: { user: User; done?: string | null; failed?: { action: string; error: string }; secret?: string | null }
+): void {
+  const { user, failed } = opts
+  const done = SECURITY_DONE[opts.done ?? '']
+  const error = (action: string) => errorBox(failed?.action === action ? failed.error : '')
+  // Each form has its own, so the ids differ.
+  const current = (id: string) =>
+    field(id, 'Current password', `<input id="${id}" name="current" type="password" autocomplete="current-password" class="${INPUT}" required>`)
+  // Tells password managers which saved account to update.
+  const whose = `<input type="text" name="username" autocomplete="username" value="${esc(user.username)}" hidden>`
+  const section = (action: string, title: string, intro: string, fields: string, button: string) => `
+    <form method="post" action="/security" class="grid gap-4 border-t border-border pt-6">
+      <input type="hidden" name="action" value="${action}">
+      <div class="grid gap-1"><h2 class="${SUBHEADING}">${title}</h2><p class="${HINT}">${intro}</p></div>
+      ${error(action)}
+      ${fields}
+      ${button}
+    </form>`
+  const submit = (label: string) => `<button type="submit" class="${SECONDARY} w-full">${label}</button>`
+  const secret = keptOrNewSecret(opts.secret)
+  authPage(
+    res,
+    status,
+    'Password and 2FA',
+    `<div class="grid gap-6">
+    ${heading('Password and 2FA', `Signed in as ${esc(user.username)}.`)}
+    ${done ? `<p role="status" class="rounded-md border border-border bg-muted px-3 py-2.5 text-sm">${esc(done)}</p>` : ''}
+    ${section('password', 'Password', 'Changing it signs out your other browsers.', whose + current('current-password') + newPasswordFields('New password'), submit('Change password'))}
+    ${
+      user.totpSecret
+        ? section('2fa-off', 'Two-factor authentication is on', 'Signing in asks for a code from your authenticator app. To move to a new phone, turn it off and on again.', whose + current('current-2fa'), submit('Turn off 2FA'))
+        : section('2fa-on', 'Two-factor authentication is off', 'Turn it on, and signing in also asks for a code from an authenticator app.', `${whose}<input type="hidden" name="secret" value="${secret}">${authenticatorSetup(secret, ' required')}${current('current-2fa')}`, submit('Turn on 2FA'))
+    }
+    ${section('mcp-token', 'AI access token', 'Settings > MCP shows it. A new one stops the old one working in every AI app that uses it. Changing your password does not.', '', `<div class="flex items-center justify-between gap-3">${confirmed(`<button type="submit" class="${DANGER}">New token</button>`)}</div>`)}
+    ${section('sign-out', 'Other browsers', 'Signs you out everywhere except here.', '', submit('Sign out other browsers'))}
+  </div>`,
+    backToBoards
   )
 }
 

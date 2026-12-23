@@ -242,6 +242,9 @@ until someone removes them.
   already in (or invited to) a workspace you manage.
 - **Each 2FA code works once,** even across a restart: the last code's time
   step is saved with the account.
+- **Changing the password or 2FA asks for the current password,** so a
+  browser left signed in can't be used to take the account over. Turning 2FA
+  off needs no code: someone still signed in can get past a lost phone.
 - **First run:** the first account becomes the admin, and set-up only
   answers direct LAN requests.
 
@@ -510,8 +513,8 @@ one that ten people gave 4.9 on average; who voted is listed under the checklist
 
 ## Known limits and next steps
 
-- **No password reset or 2FA change in the app.** Today it means editing
-  `/data/accounts.json`.
+- **No reset for a forgotten password,** or for a lost authenticator when
+  you're signed out. Today it means editing `/data/accounts.json`.
 - **Nothing records who made a change.** Inside a workspace, comments and
   activity don't name the person, and undo works per board, not per person.
 - **No per-account storage quota.**

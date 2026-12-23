@@ -149,7 +149,12 @@ onto your own boards.
   same way. A restart clears all of these.
 - Forms and app calls sent from another site's page (or another port or
   subdomain on the same machine) are refused.
-- There's no password reset or 2FA change in the app yet.
+- **Password and 2FA** (the menu under your name) changes your password, turns
+  2FA on or off, makes a new AI access token and signs out your other
+  browsers. Changing the password or 2FA asks for your current password. A new
+  password, or turning 2FA on, also signs out your other browsers.
+- Someone who forgot their password can't reset it yet, and the admin can't
+  do it for them in the app.
 
 ## Update and check
 

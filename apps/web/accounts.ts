@@ -123,6 +123,28 @@ export function validSecret(secret: string | null): secret is string {
   }
 }
 
+/** What's wrong with the new password in this form, or ''. */
+function passwordProblem(form: URLSearchParams): string {
+  const password = form.get('password') ?? ''
+  if (password.length < MIN_PASSWORD) return `Use a password of at least ${MIN_PASSWORD} characters.`
+  return password === form.get('confirm') ? '' : "The passwords don't match."
+}
+
+/** A new authenticator key, proven by a code made with it, or what's wrong. */
+function newTwoFactor(form: URLSearchParams): { secret: string; step: number } | string {
+  const secret = form.get('secret')
+  if (!validSecret(secret)) return 'Reload the page and scan the new code.'
+  const step = matchCode(secret, form.get('code'), 0)
+  return step === undefined ? "That code didn't match. Use the newest code from the app." : { secret, step }
+}
+
+async function setPassword(user: Pick<User, 'salt' | 'hash'>, password: string): Promise<void> {
+  const salt = randomBytes(16)
+  const hash = await scryptHash(password, salt, 32)
+  user.salt = salt.toString('base64')
+  user.hash = hash.toString('base64')
+}
+
 const normalize = (code: string | null) => (code ?? '').replace(/[\s-]/g, '').toUpperCase()
 
 /** A new account from the registration form, or what's wrong with the form.
@@ -139,32 +161,25 @@ export async function register(form: URLSearchParams): Promise<User | string> {
     }
   }
   const username = (form.get('username') ?? '').trim().toLowerCase()
-  const password = form.get('password') ?? ''
-  const secret = form.get('twofa') ? form.get('secret') : null
   if (!USERNAME.test(username)) return 'Use 3 to 32 characters for the user name: letters, digits, dots, dashes or underscores.'
   if (store.users.some((u) => u.username === username)) return 'That user name is taken.'
-  if (password.length < MIN_PASSWORD) return `Use a password of at least ${MIN_PASSWORD} characters.`
-  if (password !== form.get('confirm')) return "The passwords don't match."
-  let step: number | undefined
-  if (form.get('twofa')) {
-    if (!validSecret(secret)) return 'Reload the page and scan the new code.'
-    step = matchCode(secret, form.get('code'), 0)
-    if (step === undefined) return "That code didn't match. Use the newest code from the app."
-  }
-  const salt = randomBytes(16)
-  const hash = await scryptHash(password, salt, 32)
+  const problem = passwordProblem(form)
+  if (problem) return problem
+  const twoFactor = form.get('twofa') ? newTwoFactor(form) : undefined
+  if (typeof twoFactor === 'string') return twoFactor
+  const secured = { salt: '', hash: '' }
+  await setPassword(secured, form.get('password')!)
   // Checked again: another registration may have finished while this one hashed.
   if (store.users.some((u) => u.username === username)) return 'That user name is taken.'
   if (first !== (store.users.length === 0)) return 'Reload the page and try again.'
   const user: User = {
     id: randomBytes(8).toString('hex'),
     username,
-    salt: salt.toString('base64'),
-    hash: hash.toString('base64'),
-    totpSecret: form.get('twofa') ? secret : null,
+    ...secured,
+    totpSecret: twoFactor?.secret ?? null,
     admin: first,
     created: Date.now(),
-    totpStep: step
+    totpStep: twoFactor?.step
   }
   store.users.push(user)
   save()
@@ -173,6 +188,7 @@ export async function register(form: URLSearchParams): Promise<User | string> {
 
 const dummySalt = randomBytes(16)
 
+const WRONG = 'Wrong user name or password.'
 const lockedMessage =
   "Too many wrong tries for this account. Wait 15 minutes, or sign in from a browser you've signed in from before."
 const deviceLockedMessage = 'Too many wrong tries from this browser. Wait 15 minutes.'
@@ -216,7 +232,7 @@ const tryKey = (username: string, trusted: string | undefined) => (trusted ? `de
 export async function checkPassword(form: URLSearchParams, device?: string): Promise<User | string> {
   const username = (form.get('username') ?? '').trim().toLowerCase()
   // No account has such a name; this keeps lockout keys short.
-  if (!USERNAME.test(username)) return 'Wrong user name or password.'
+  if (!USERNAME.test(username)) return WRONG
   const user = store.users.find((u) => u.username === username)
   const trusted = trustedDevice(user, device)
   const key = tryKey(username, trusted)
@@ -225,7 +241,7 @@ export async function checkPassword(form: URLSearchParams, device?: string): Pro
   fail(key)
   // Hash even for an unknown name, so timing doesn't tell which names exist.
   const given = await scryptHash(form.get('password') ?? '', user ? Buffer.from(user.salt, 'base64') : dummySalt, 32)
-  if (!user || !timingSafeEqual(given, Buffer.from(user.hash, 'base64'))) return 'Wrong user name or password.'
+  if (!user || !timingSafeEqual(given, Buffer.from(user.hash, 'base64'))) return WRONG
   failures.get(key)?.pop() // a right password isn't a failure
   return user
 }
@@ -241,6 +257,47 @@ export function checkCode(user: User, code: string | null, device?: string): str
     return 'That code is wrong or already used. Wait for a new one, then try again.'
   }
   user.totpStep = step
+  save()
+  return ''
+}
+
+/** '' when the form's `current` is the account's password, else why not. So a
+ *  browser left signed in can't be used to take the account over. Wrong tries
+ *  count towards the same lockout as sign-in. */
+async function checkCurrent(user: User, form: URLSearchParams, device?: string): Promise<string> {
+  const result = await checkPassword(new URLSearchParams({ username: user.username, password: form.get('current') ?? '' }), device)
+  if (typeof result !== 'string') return ''
+  return result === WRONG ? 'Your current password is wrong.' : result
+}
+
+/** Changes the password; '' when done, else what's wrong. */
+export async function changePassword(user: User, form: URLSearchParams, device?: string): Promise<string> {
+  const problem = passwordProblem(form) || (await checkCurrent(user, form, device))
+  if (problem) return problem
+  await setPassword(user, form.get('password')!)
+  save()
+  return ''
+}
+
+/** Turns 2FA on with the key in the form; '' when done, else what's wrong. */
+export async function turnOnTwoFactor(user: User, form: URLSearchParams, device?: string): Promise<string> {
+  const twoFactor = newTwoFactor(form)
+  if (typeof twoFactor === 'string') return twoFactor
+  const problem = await checkCurrent(user, form, device)
+  if (problem) return problem
+  if (user.totpSecret) return '2FA is already on.' // checked last: another tab may have turned it on meanwhile
+  user.totpSecret = twoFactor.secret
+  user.totpStep = twoFactor.step
+  save()
+  return ''
+}
+
+/** Turns 2FA off; '' when done, else what's wrong. The password is enough, so
+ *  someone still signed in can get past a lost phone. */
+export async function turnOffTwoFactor(user: User, form: URLSearchParams, device?: string): Promise<string> {
+  const problem = await checkCurrent(user, form, device)
+  if (problem) return problem
+  user.totpSecret = null
   save()
   return ''
 }
@@ -408,6 +465,12 @@ export function mcpToken(user: User): string {
     save()
   }
   return user.mcpToken
+}
+
+/** Stops the account's MCP token working. The next look at Settings > MCP makes a new one. */
+export function dropMcpToken(user: User): void {
+  delete user.mcpToken
+  save()
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest()
