@@ -9,6 +9,21 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.25.0] - 2026-12-23
+
+This release only changes the web edition. The desktop app is the same as
+0.24.0.
+
+### Added
+
+- **Web edition: change your password and 2FA yourself.** The menu under
+  your name has a new page, **Password and 2FA**. There you can change your
+  password, turn 2FA on or off, make a new AI access token (the old one
+  stops working) and sign out your other browsers. Until now this meant
+  editing `accounts.json` on the server, and 2FA could only be turned on
+  while creating the account. A forgotten password still has to be reset
+  that way. (#15, by Sturdzza)
+
 ## [0.24.0] - 2026-12-23
 
 The desktop downloads also have the fix from 0.23.1 below, which was
