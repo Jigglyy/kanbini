@@ -375,6 +375,34 @@ const changeAccess = async (auth, name) => (await get(`/workspaces?person=${enco
 assert.match(await changeAccess(user, thirdForm.username), /Access for/) // in the user's workspace
 assert.doesNotMatch(await changeAccess(admin, thirdForm.username), /Access for/) // in none of the admin's
 
+// Password and 2FA page, as the third account: its own password, 2FA and MCP token.
+const thirdElsewhere = cookieOf(await signIn({ username: thirdForm.username, password: thirdForm.password }))
+const secure = (form) => post('/security', form, third)
+assert.equal((await get('/security')).status, 401)
+const securityPage = await (await get('/security', third)).text()
+assert.match(securityPage, /<svg[^>]*viewBox/, 'the QR code to turn 2FA on')
+const thirdSecret = securityPage.match(/name="secret" value="([A-Z2-7]+)"/)[1]
+const newPassword = `third-new-${stamp}`
+const change = { action: 'password', password: newPassword, confirm: newPassword }
+assert.match(await (await secure({ ...change, current: 'wrong-password' })).text(), /Your current password is wrong/)
+assert.equal((await fetch(`${base}/account`, { headers: thirdElsewhere })).status, 200, 'a failed change signs nobody out')
+assert.equal((await secure({ ...change, current: thirdForm.password })).headers.get('location'), '/security?done=password')
+assert.equal((await fetch(`${base}/account`, { headers: thirdElsewhere })).status, 401, 'other browsers are signed out')
+assert.equal((await account(third)).username, thirdForm.username, 'this one is not')
+assert.equal((await signIn({ username: thirdForm.username, password: thirdForm.password })).status, 401)
+const thirdCode = totp(base32Decode(thirdSecret), totpStep())
+assert.equal((await secure({ action: '2fa-on', secret: thirdSecret, code: thirdCode, current: newPassword })).status, 303)
+assert.equal((await signIn({ username: thirdForm.username, password: newPassword })).headers.get('location'), '/login/code')
+assert.equal((await secure({ action: '2fa-off', current: newPassword })).status, 303)
+assert.equal((await signIn({ username: thirdForm.username, password: newPassword })).headers.get('location'), '/')
+const thirdToken = async () => (await apiAs(third)('mcp:info')).channel.token
+const oldToken = await thirdToken()
+assert.equal((await secure({ action: 'mcp-token' })).status, 303)
+assert.equal((await rpc(info.paths.mcpJson, oldToken, initialize)).status, 401, 'the old token is dead')
+assert.notEqual(await thirdToken(), oldToken)
+assert.equal((await secure({ action: 'nonsense' })).status, 400)
+assert.equal((await post('/security', { action: 'sign-out' }, { ...third, 'sec-fetch-site': 'cross-site' })).status, 403)
+
 // Removing an account ends its sessions and its sign-in.
 assert.equal((await post('/admin', { action: 'remove', id: userHome }, admin)).status, 303)
 assert.equal((await fetch(`${base}/api/boards:list`, { method: 'POST', headers: user })).status, 401)

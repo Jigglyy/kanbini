@@ -8,6 +8,7 @@
 //   /login, /login/code          sign in: password, then the 2FA code if the account has 2FA
 //   /register, /logout           create an account, sign out
 //   /account                     who is signed in, which workspace (JSON, for the header menu)
+//   /security                    change password, 2FA on/off, new MCP token, sign out other browsers
 //   /workspaces                  switch, create, share (invite, change roles, remove), accept/decline,
 //                                rename, transfer ownership, delete, leave
 //   /admin                       registration on/off, invite code, accounts
@@ -26,12 +27,14 @@ import {
   answerInvite,
   canEdit,
   canManage,
+  changePassword,
   checkCode,
   checkPassword,
   createWorkspace,
   dataRoot,
   deleteWorkspace,
   deviceCookie,
+  dropMcpToken,
   invitesFor,
   managedBy,
   mcpToken,
@@ -51,6 +54,8 @@ import {
   store,
   transferOwnership,
   trustedDevice,
+  turnOffTwoFactor,
+  turnOnTwoFactor,
   type User,
   userByMcpToken,
   type Workspace
@@ -111,7 +116,8 @@ function pendingSignIn(req: IncomingMessage): { user: User; remember: boolean } 
   const pending = t === undefined ? undefined : pendingCode.get(t)
   if (!pending || pending.expires < Date.now()) return undefined
   const user = store.users.find((u) => u.id === pending.userId)
-  return user && { user, remember: pending.remember }
+  // No code to ask for if 2FA was turned off meanwhile: back to step 1.
+  return user?.totpSecret ? { user, remember: pending.remember } : undefined
 }
 
 /** The signed-in account and the workspace its browser last opened. Membership
@@ -558,6 +564,31 @@ async function workspaces(
   return show(400, 'Unknown action.')
 }
 
+/** Ends every sign-in of this account except the browser asking, half-done ones included. */
+function signOutElsewhere(user: User, current: Session): void {
+  for (const [key, s] of sessions) if (s.userId === user.id && s !== current) sessions.delete(key)
+  for (const [key, p] of pendingCode) if (p.userId === user.id) pendingCode.delete(key)
+  saveSessions()
+  cutOff(user.id) // this browser's own tabs reconnect by themselves
+}
+
+async function security(req: IncomingMessage, res: ServerResponse, user: User, session: Session, done: string | null): Promise<void> {
+  if (req.method !== 'POST') return pages.security(res, 200, { user, done })
+  const form = await readForm(req)
+  const action = form.get('action') ?? ''
+  let error = ''
+  if (action === 'password') error = await changePassword(user, form, deviceOf(req))
+  else if (action === '2fa-on') error = await turnOnTwoFactor(user, form, deviceOf(req))
+  else if (action === '2fa-off') error = await turnOffTwoFactor(user, form, deviceOf(req))
+  else if (action === 'mcp-token') dropMcpToken(user)
+  else if (action !== 'sign-out') return send(res, 400, 'Unknown action.')
+  if (error) return pages.security(res, 400, { user, failed: { action, error }, secret: form.get('secret') })
+  // A new password or 2FA is often a reaction to a leak, so whoever else is signed in goes.
+  if (action === 'password' || action === '2fa-on' || action === 'sign-out') signOutElsewhere(user, session)
+  console.log(`[gateway] ${user.username}: ${action}`)
+  return redirect(res, `/security?done=${action}`)
+}
+
 function removeAccount(id: string | null): void {
   const user = store.users.find((u) => u.id === id && !u.admin)
   if (!user) return
@@ -659,6 +690,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     return send(res, 200, JSON.stringify(account), 'application/json')
   }
+  if (path === '/security') return security(req, res, user, ctx.session, url.searchParams.get('done'))
   if (path === '/workspaces') return workspaces(req, res, ctx, url.searchParams)
   // The IPC channel an /api/ call names, decoded the way the app decodes it.
   const channel = path.startsWith('/api/') ? decodeURIComponent(path.slice('/api/'.length)) : undefined

@@ -92,6 +92,56 @@ describe('two-factor codes', () => {
   })
 })
 
+describe('changing your own sign-in', () => {
+  const NEW = 'another long password'
+
+  it('changes the password only with the current one', async () => {
+    const user = await account('changer')
+    const change = (current: string, password = NEW, confirm = password) =>
+      a.changePassword(user, form({ current, password, confirm }))
+    expect(await change('wrong password')).toBe('Your current password is wrong.')
+    expect(await change(PASSWORD, 'short')).toMatch(/^Use a password of at least/)
+    expect(await change(PASSWORD, NEW, 'something else')).toBe("The passwords don't match.")
+    expect(await signIn('changer', PASSWORD)).toMatchObject({ id: user.id }) // nothing changed so far
+    expect(await change(PASSWORD)).toBe('')
+    expect(await signIn('changer', PASSWORD)).toBe('Wrong user name or password.')
+    expect(await signIn('changer', NEW)).toMatchObject({ id: user.id })
+  })
+
+  it('counts wrong current passwords towards the lockout', async () => {
+    const user = await account('guessed')
+    for (let i = 0; i < 10; i++) await a.turnOffTwoFactor(user, form({ current: 'wrong password' }))
+    expect(await a.turnOffTwoFactor(user, form({ current: PASSWORD }))).toMatch(/^Too many wrong tries/)
+  })
+
+  it('turns 2FA on with a proven key, and off again', async () => {
+    const user = await account('later2fa')
+    const secret = base32Encode(randomBytes(20))
+    const code = totp(base32Decode(secret), totpStep())
+    expect(await a.turnOnTwoFactor(user, form({ current: PASSWORD, secret, code: '000000' }))).toMatch(/didn't match/)
+    expect(await a.turnOnTwoFactor(user, form({ current: 'wrong password', secret, code }))).toBe('Your current password is wrong.')
+    expect(user.totpSecret).toBeNull()
+    expect(await a.turnOnTwoFactor(user, form({ current: PASSWORD, secret, code }))).toBe('')
+    expect(user.totpSecret).toBe(secret)
+    expect(a.checkCode(user, code)).toMatch(/already used/) // the set-up code is spent
+    // A second tab's older form can't swap the key for another one.
+    const other = base32Encode(randomBytes(20))
+    const otherCode = totp(base32Decode(other), totpStep())
+    expect(await a.turnOnTwoFactor(user, form({ current: PASSWORD, secret: other, code: otherCode }))).toBe('2FA is already on.')
+    expect(await a.turnOffTwoFactor(user, form({ current: PASSWORD }))).toBe('')
+    expect(user.totpSecret).toBeNull()
+  })
+
+  it('replaces the MCP token', async () => {
+    const user = await account('tokens')
+    const old = a.mcpToken(user)
+    expect(a.userByMcpToken(old)).toBe(user)
+    a.dropMcpToken(user)
+    expect(a.userByMcpToken(old)).toBeUndefined()
+    expect(a.userByMcpToken(a.mcpToken(user))).toBe(user)
+  })
+})
+
 describe('workspaces and roles', () => {
   async function team(prefix: string) {
     const owner = await account(`${prefix}-owner`)
