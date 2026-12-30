@@ -147,8 +147,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (path.startsWith('/kanbini-file/')) {
     // main's handler confines the path to the attachment + background folders.
     const handler = protocols.get('kanbini-file')!
-    const r = await handler({ url: `kanbini-file://${path.slice('/kanbini-file/'.length)}` } as Request)
+    // Sounds and videos seek by asking for a byte range; main answers those.
+    const range = req.headers.range
+    const r = await handler({
+      url: `kanbini-file://${path.slice('/kanbini-file/'.length)}`,
+      headers: new Headers(range ? { range } : {})
+    } as Request)
+    const passed = ['accept-ranges', 'content-range'].flatMap((name) => {
+      const value = r.headers.get(name)
+      return value === null ? [] : [[name, value]]
+    })
     res.writeHead(r.status, {
+      ...Object.fromEntries(passed),
       'content-type': r.headers.get('content-type') ?? 'text/plain',
       'content-security-policy': FILE_CSP,
       'x-content-type-options': 'nosniff',

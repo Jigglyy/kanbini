@@ -301,7 +301,7 @@ const noticesPath = resolveNoticesPath()
 
 function applyCsp(): void {
   // `kanbini-file:` is allowed for img/media/connect so attachment
-  // thumbnails, previews and videos can load via the custom protocol (handler is sandboxed
+  // thumbnails, previews, videos and sounds can load via the custom protocol (handler is sandboxed
   // to userData/attachments - see registerAttachmentProtocol).
   const policy = isDev
     ? "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: kanbini-file:; media-src 'self' kanbini-file:; font-src 'self' data:; connect-src 'self' ws: http://localhost:* kanbini-file:"
@@ -363,9 +363,8 @@ function registerAttachmentProtocol(
       // Chromium won't play a file labelled video/quicktime, but most .mov
       // files are H.264 it plays fine as MP4.
       const mime = stored === 'video/quicktime' ? 'video/mp4' : stored
-      // A <video> seeks by asking for byte ranges; stream the file (or the
-      // range) instead of reading it all into memory. The web edition calls
-      // this with a bare { url } (apps/web/server.ts), hence the `?.`.
+      // A <video> or <audio> seeks by asking for byte ranges; stream the file
+      // (or the range) instead of reading it all into memory.
       const range = parseByteRange(req.headers?.get?.('range'), stat.size)
       if (range === 'unsatisfiable') {
         return new Response(null, {

@@ -451,6 +451,11 @@ const file = await fetch(`${base}/kanbini-file/${att.relPath.split('/').map(enco
 assert.equal(file.status, 200)
 assert.equal(await file.text(), content)
 assert.match(file.headers.get('content-security-policy'), /sandbox/)
+// Sounds and videos can only seek when byte ranges work.
+const part = await fetch(file.url, { headers: { ...auth, range: 'bytes=0-4' } })
+assert.equal(part.status, 206)
+assert.equal(part.headers.get('content-range'), `bytes 0-4/${content.length}`)
+assert.equal(await part.text(), content.slice(0, 5))
 
 // No way out of the attachment folders.
 for (const p of ['..%2Fkanbini.sqlite', 'attachments/..%2F..%2Fkanbini.sqlite', '..%2F..%2F..%2Fetc%2Fpasswd']) {
