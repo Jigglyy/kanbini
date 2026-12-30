@@ -63,6 +63,22 @@ export function mimeOf(filename: string): string | null {
       return 'video/quicktime'
     case 'ogv':
       return 'video/ogg'
+    case 'mp3':
+      return 'audio/mpeg'
+    case 'wav':
+      return 'audio/wav'
+    case 'ogg':
+    case 'oga':
+    case 'opus':
+      return 'audio/ogg'
+    case 'm4a':
+      return 'audio/mp4'
+    case 'aac':
+      return 'audio/aac'
+    case 'flac':
+      return 'audio/flac'
+    case 'weba':
+      return 'audio/webm'
     case 'pdf':
       return 'application/pdf'
     case 'txt':

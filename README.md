@@ -55,7 +55,7 @@ in [`docs/MCP.md`](docs/MCP.md).
   due dates, and swimlanes grouped by priority.
 - Rich cards: a description editor that saves Markdown, checklists,
   comments, attachments (drop or paste files in; images and videos open
-  in a viewer), covers, card numbers and an activity log.
+  in a viewer, sounds play in the card), covers, card numbers and an activity log.
 - Select several cards with Ctrl/Cmd-click or Shift-click, then change,
   move or drag them all at once. Move or copy cards to any board.
 - Repeating cards, and "waiting on" links that mark a card blocked until

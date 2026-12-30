@@ -21,6 +21,8 @@ const IMAGE_EXTS = new Set([
 /** Video containers Chromium plays (a .mov is served as MP4, see main's
  *  kanbini-file handler). */
 const VIDEO_EXTS = new Set(['mp4', 'm4v', 'webm', 'mov', 'ogv'])
+/** Sound files Chromium plays. */
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac', 'weba'])
 
 const extOf = (name: string): string => name.toLowerCase().split('.').pop() ?? ''
 
@@ -33,6 +35,20 @@ export function isImage(a: Pick<AttachmentView, 'mime' | 'filename'>): boolean {
 export function isVideo(a: Pick<AttachmentView, 'mime' | 'filename'>): boolean {
   if (a.mime?.startsWith('video/')) return true
   return VIDEO_EXTS.has(extOf(a.filename))
+}
+
+export function isAudio(a: Pick<AttachmentView, 'mime' | 'filename'>): boolean {
+  if (a.mime?.startsWith('audio/')) return true
+  return AUDIO_EXTS.has(extOf(a.filename))
+}
+
+/** Seconds as a player shows them: 0:07, 3:40, 1:02:05. */
+export function clockTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const ss = String(s % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
 /** Chromium canonicalises standard-scheme URLs so the first path segment

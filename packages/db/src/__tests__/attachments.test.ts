@@ -115,6 +115,17 @@ describe('mimeOf', () => {
     expect(mimeOf('clip.mov')).toBe('video/quicktime')
     expect(mimeOf('clip.ogv')).toBe('video/ogg')
   })
+
+  it('knows the sound types Chromium plays', () => {
+    expect(mimeOf('theme.MP3')).toBe('audio/mpeg')
+    expect(mimeOf('hit.wav')).toBe('audio/wav')
+    expect(mimeOf('hit.ogg')).toBe('audio/ogg')
+    expect(mimeOf('voice.opus')).toBe('audio/ogg')
+    expect(mimeOf('voice.m4a')).toBe('audio/mp4')
+    expect(mimeOf('voice.aac')).toBe('audio/aac')
+    expect(mimeOf('theme.flac')).toBe('audio/flac')
+    expect(mimeOf('voice.weba')).toBe('audio/webm')
+  })
 })
 
 describe('Open in default app helpers', () => {

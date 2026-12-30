@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type {
@@ -182,6 +182,82 @@ describe('<Attachments>', () => {
     await user.click(screen.getByRole('button', { name: /preview image/i }))
     // The lightbox uses the filename as alt text on the full-size image.
     expect(screen.getByAltText('pic.png')).toBeInTheDocument()
+  })
+})
+
+describe('sound attachments', () => {
+  // jsdom has no media playback: stand in for play / pause and the length.
+  function stubPlayback(): void {
+    const paused = new WeakMap<HTMLMediaElement, boolean>()
+    vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      return paused.get(this) ?? true
+    })
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (
+      this: HTMLMediaElement
+    ) {
+      paused.set(this, false)
+      fireEvent.play(this)
+    })
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (
+      this: HTMLMediaElement
+    ) {
+      paused.set(this, true)
+      fireEvent.pause(this)
+    })
+    vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(220)
+  }
+  afterEach(() => vi.restoreAllMocks())
+
+  const sounds = makeCard({
+    attachments: [
+      makeAttachment({ id: 's1', filename: 'theme.mp3', mime: 'audio/mpeg' }),
+      // Attached before sound types were known.
+      makeAttachment({ id: 's2', filename: 'hit.wav', mime: null })
+    ]
+  })
+
+  it('plays and pauses, one sound at a time', async () => {
+    stubPlayback()
+    const user = userEvent.setup()
+    render(<Attachments card={sounds} apply={vi.fn()} />)
+    const [first, second] = screen.getAllByRole('button', { name: 'Play sound' })
+    await user.click(first!)
+    expect(first).toHaveAccessibleName('Pause sound')
+    await user.click(second!)
+    expect(second).toHaveAccessibleName('Pause sound')
+    expect(first).toHaveAccessibleName('Play sound')
+    await user.click(second!)
+    expect(second).toHaveAccessibleName('Play sound')
+  })
+
+  it('the slider shows the length and jumps to a time', () => {
+    stubPlayback()
+    const { container } = render(<Attachments card={sounds} apply={vi.fn()} />)
+    const slider = screen.getByRole('slider', { name: 'Position in theme.mp3' })
+    expect(slider).toBeDisabled()
+    const audio = container.querySelector('audio')!
+    fireEvent.loadedMetadata(audio)
+    expect(slider).toBeEnabled()
+    expect(screen.getByText('3:40')).toBeInTheDocument()
+    fireEvent.change(slider, { target: { value: '65' } })
+    expect(audio.currentTime).toBe(65)
+    expect(slider).toHaveAttribute('aria-valuetext', '1:05 of 3:40')
+  })
+
+  it('a sound that will not play falls back to a plain file row', () => {
+    const { container } = render(<Attachments card={sounds} apply={vi.fn()} />)
+    fireEvent.error(container.querySelector('audio')!)
+    expect(screen.queryByRole('slider', { name: 'Position in theme.mp3' })).toBeNull()
+    expect(screen.getByText('theme.mp3')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Play sound' })).toHaveLength(1)
+  })
+
+  it('has no Make cover, and still plays on a locked board', () => {
+    render(<Attachments card={sounds} apply={vi.fn()} readOnly />)
+    expect(screen.queryByRole('button', { name: 'Make cover' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Play sound' })).toHaveLength(2)
   })
 })
 

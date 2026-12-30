@@ -7,7 +7,8 @@ import { launchKanbini, type E2EHandle } from './_launch.js'
 import { mutate, rpc, waitForDiscovery, type Discovery } from './_channel.js'
 
 // E2E for attachments as media (board cards #2, #3, #4): the viewer's
-// zoom, video playback (CSP + MIME + byte ranges through kanbini-file://),
+// zoom, video and sound playback (CSP + MIME + byte ranges through
+// kanbini-file://),
 // video covers, and files dropped onto an open card. Ctrl+V of files
 // copied in Explorer lives in paste-image.spec (it shares the system
 // clipboard, so those run one at a time).
@@ -104,6 +105,30 @@ test('a video plays in the viewer, served in byte ranges', async () => {
   expect(ranged.status).toBe(206)
   expect(ranged.range).toMatch(/^bytes 0-9\/\d+$/)
   expect(ranged.bytes).toBe(10)
+})
+
+test('a sound plays, pauses and jumps to a time in its row', async () => {
+  const { page } = handle
+  await attach('tone.mp3')
+  const detail = await openCard(page)
+  const slider = detail.getByRole('slider', { name: 'Position in tone.mp3' })
+  // Enabled = the length is known, so the CSP let it load and it decodes.
+  await expect(slider).toBeEnabled()
+  await expect(detail.getByText('0:08', { exact: true })).toBeVisible()
+
+  const audio = detail.locator('audio')
+  const at = (): Promise<number> => audio.evaluate((a) => (a as HTMLAudioElement).currentTime)
+  await detail.getByRole('button', { name: 'Play sound' }).click()
+  await expect.poll(at).toBeGreaterThan(0.2)
+  await detail.getByRole('button', { name: 'Pause sound' }).click()
+  await expect(detail.getByRole('button', { name: 'Play sound' })).toBeVisible()
+
+  // Clicking the middle of the track jumps there.
+  const box = (await slider.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect.poll(at).toBeGreaterThan(3)
+  expect(await at()).toBeLessThan(5)
+  await expect(detail.getByText('0:04', { exact: true })).toBeVisible()
 })
 
 test('a video cover is a still frame on the board and plays in the card', async () => {

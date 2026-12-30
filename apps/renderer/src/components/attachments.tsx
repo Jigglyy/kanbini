@@ -6,6 +6,7 @@ import {
   Globe,
   ImageOff,
   Maximize2,
+  Pause,
   Play,
   X
 } from 'lucide-react'
@@ -17,9 +18,19 @@ import {
   type Mutation
 } from '@kanbini/shared'
 import type { Optimistic } from '../hooks/useBoardMutation'
+import { useSound } from '../hooks/useSound'
 import { ipc } from '../lib/ipc'
 import { domainOf } from '../lib/url'
-import { cardMedia, humanSize, isImage, isVideo, srcFor, videoPosterSrc } from '../lib/media'
+import {
+  cardMedia,
+  clockTime,
+  humanSize,
+  isAudio,
+  isImage,
+  isVideo,
+  srcFor,
+  videoPosterSrc
+} from '../lib/media'
 import { MediaViewer } from './ui/media-viewer'
 import { ContextMenu, MenuItem } from './ui/context-menu'
 
@@ -472,6 +483,8 @@ function AttachmentRow({
 }) {
   const img = isImage(att)
   const video = !img && isVideo(att)
+  const sound = useSound()
+  const audio = !img && !video && isAudio(att) && !sound.failed
   const [thumbError, setThumbError] = useState(false)
   // Why "Open in default app" didn't (shown under the name for a while).
   const [openError, setOpenError] = useState<string | null>(null)
@@ -513,6 +526,19 @@ function AttachmentRow({
           />
           <PlayBadge small />
         </button>
+      ) : audio ? (
+        <button
+          type="button"
+          onClick={sound.toggle}
+          className="flex size-12 shrink-0 items-center justify-center rounded bg-muted text-foreground hover:bg-primary/20 hover:text-primary"
+          aria-label={sound.playing ? 'Pause sound' : 'Play sound'}
+        >
+          {sound.playing ? (
+            <Pause className="size-5 fill-current" />
+          ) : (
+            <Play className="size-5 fill-current" />
+          )}
+        </button>
       ) : (
         <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded bg-muted">
           <FileIcon className="size-5 text-muted-foreground" />
@@ -528,6 +554,25 @@ function AttachmentRow({
             </span>
           )}
         </span>
+        {audio && (
+          <div className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
+            <audio ref={sound.ref} src={srcFor(att)} preload="metadata" {...sound.audioProps} />
+            <span>{clockTime(sound.time)}</span>
+            <input
+              type="range"
+              min={0}
+              max={sound.duration || 1}
+              step="any"
+              value={sound.time}
+              disabled={sound.duration === 0}
+              onChange={(e) => sound.seek(Number(e.target.value))}
+              aria-label={`Position in ${att.filename}`}
+              aria-valuetext={`${clockTime(sound.time)} of ${clockTime(sound.duration)}`}
+              className="h-4 min-w-0 flex-1 cursor-pointer accent-primary disabled:cursor-default"
+            />
+            <span>{sound.duration > 0 ? clockTime(sound.duration) : '-:--'}</span>
+          </div>
+        )}
         {openError && (
           <span role="alert" className="text-xs text-danger">
             {openError}
