@@ -9,6 +9,20 @@ Releases are cut by pushing a `v*` tag, which builds the Windows,
 macOS and Linux downloads and publishes a GitHub Release (see
 [`.github/workflows/release.yml`](.github/workflows/release.yml)).
 
+## [0.26.0] - 2026-12-30
+
+### Added
+
+- **Play sounds in a card.** An attached sound (MP3, WAV, OGG, Opus, M4A,
+  AAC or FLAC) has a play / pause button and a slider to jump to any
+  time, right in the attachment list. Starting one sound pauses the
+  other.
+
+### Fixed
+
+- **Web edition: jump around in videos.** The server now answers the
+  partial requests a browser makes to seek, which sounds need too.
+
 ## [0.25.0] - 2026-12-23
 
 This release only changes the web edition. The desktop app is the same as
